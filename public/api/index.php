@@ -65,7 +65,9 @@ use CariIPTV\Controllers\Api\EpgController;
 use CariIPTV\Controllers\Api\AuthController;
 use CariIPTV\Controllers\Api\RecommendationController;
 use CariIPTV\Controllers\Api\AdController;
+use CariIPTV\Controllers\Api\SiteController;
 use CariIPTV\Middleware\ApiAuthMiddleware;
+use CariIPTV\Middleware\SiteKeyMiddleware;
 
 // Handle CORS preflight
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
@@ -82,6 +84,9 @@ $router = new Router();
 
 // Register API auth middleware
 $router->addMiddleware('api_auth', [ApiAuthMiddleware::class, 'handle']);
+
+// Site boxes authenticate with a per-site key (X-Site-Key), not a subscriber login
+$router->addMiddleware('site_key', [SiteKeyMiddleware::class, 'handle']);
 
 // =========================================================================
 // API v1 Routes
@@ -155,6 +160,10 @@ $router->group(['prefix' => 'api/v1'], function ($router) {
     $router->get('/epg', [EpgController::class, 'index'], ['api_auth']);
     $router->get('/epg/programme-info', [EpgController::class, 'programmeInfo'], ['api_auth']);
     $router->get('/epg/{channelId}', [EpgController::class, 'channel'], ['api_auth']);
+
+    // Site boxes (read-only, X-Site-Key) - guide data for on-site PSIP generation
+    $router->get('/site/channels', [SiteController::class, 'channels'], ['site_key']);
+    $router->get('/site/epg', [SiteController::class, 'epg'], ['site_key']);
 
     // App Configuration (layouts, navigation, pages)
     $router->get('/app/config/{platform}', [AppController::class, 'config'], ['api_auth']);
