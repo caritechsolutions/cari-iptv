@@ -7,7 +7,7 @@
 set -eo pipefail
 
 # Branch to pull updates from
-BRANCH="claude/fix-opensubtitle-connection-TvyOH"
+BRANCH="site-epg-api"
 
 # Colors
 RED='\033[0;31m'
