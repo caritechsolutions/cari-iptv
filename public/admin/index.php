@@ -64,6 +64,7 @@ use CariIPTV\Controllers\Admin\AdController;
 use CariIPTV\Controllers\Admin\SubscriberController;
 use CariIPTV\Controllers\Admin\PackageController;
 use CariIPTV\Controllers\Admin\VodServerController;
+use CariIPTV\Controllers\Admin\SiteKeyController;
 use CariIPTV\Controllers\Admin\AnalyticsController;
 
 // Initialize session
@@ -241,6 +242,12 @@ $router->group(['prefix' => 'admin', 'middleware' => ['auth']], function ($route
     $router->post('/series/{id}/seasons/{seasonId}/episodes/{episodeId}/subtitles/fetch', [SeriesController::class, 'fetchEpisodeSubtitles']);
     $router->post('/series/{id}/seasons/{seasonId}/episodes/{episodeId}/subtitles/{sid}/delete', [SeriesController::class, 'deleteEpisodeSubtitle']);
     $router->post('/series/{id}/seasons/{seasonId}/episodes/{episodeId}/subtitles/{sid}/default', [SeriesController::class, 'setDefaultEpisodeSubtitle']);
+
+    // Site Keys (machine access to /api/v1/site/*)
+    $router->get('/site-keys', [SiteKeyController::class, 'index']);
+    $router->post('/site-keys/store', [SiteKeyController::class, 'store']);
+    $router->post('/site-keys/{id}/toggle', [SiteKeyController::class, 'toggle']);
+    $router->post('/site-keys/{id}/delete', [SiteKeyController::class, 'delete']);
 
     // Categories Management
     $router->get('/categories', [CategoryController::class, 'index']);

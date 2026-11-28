@@ -810,6 +810,10 @@
                                 <i class="lucide-shield"></i>
                                 <span>Admin Users</span>
                             </a>
+                            <a href="/admin/site-keys" class="dropdown-item <?= ($pageTitle ?? '') === 'Site Keys' ? 'active' : '' ?>">
+                                <i class="lucide-key"></i>
+                                <span>Site Keys</span>
+                            </a>
                             <a href="/admin/settings" class="dropdown-item <?= ($pageTitle ?? '') === 'Settings' ? 'active' : '' ?>">
                                 <i class="lucide-settings"></i>
                                 <span>Settings</span>

@@ -32,7 +32,7 @@ spl_autoload_register(function ($class) {
     if (file_exists($file)) require $file;
 });
 
-use CariIPTV\Core\Database;
+use CariIPTV\Services\SiteKeyService;
 
 $cmd = $argv[1] ?? '';
 $name = trim($argv[2] ?? '');
@@ -43,21 +43,13 @@ if (!in_array($cmd, ['add', 'list', 'revoke', 'delete'], true) || ($cmd !== 'lis
 }
 
 try {
-    $db = Database::getInstance();
+    $keys = new SiteKeyService();
 
     if ($cmd === 'add') {
-        if ($db->fetch("SELECT id FROM site_api_keys WHERE name = ?", [$name])) {
-            fwrite(STDERR, "A key named \"$name\" already exists. Delete it first to issue a new one.\n");
-            exit(1);
-        }
-        $key = 'site_' . bin2hex(random_bytes(24));
-        $db->execute(
-            "INSERT INTO site_api_keys (name, key_hash, key_prefix) VALUES (?, ?, ?)",
-            [$name, hash('sha256', $key), substr($key, 0, 10)]
-        );
-        echo "Site key for \"$name\" (shown once, store it on the site box):\n\n  $key\n\n";
+        $created = $keys->create($name);
+        echo "Site key for \"$name\" (shown once, store it on the site box):\n\n  {$created['key']}\n\n";
     } elseif ($cmd === 'list') {
-        $rows = $db->fetchAll("SELECT name, key_prefix, is_active, last_used_at, last_used_ip, created_at FROM site_api_keys ORDER BY name");
+        $rows = $keys->all();
         if (!$rows) { echo "No site keys.\n"; exit(0); }
         printf("%-30s %-12s %-8s %-20s %-16s %s\n", 'NAME', 'KEY', 'STATE', 'LAST USED (UTC)', 'FROM', 'CREATED');
         foreach ($rows as $r) {
@@ -65,12 +57,11 @@ try {
                 $r['is_active'] ? 'active' : 'revoked', $r['last_used_at'] ?? 'never', $r['last_used_ip'] ?? '-', $r['created_at']);
         }
     } else {
-        $n = $cmd === 'revoke'
-            ? $db->execute("UPDATE site_api_keys SET is_active = 0 WHERE name = ?", [$name])
-            : $db->execute("DELETE FROM site_api_keys WHERE name = ?", [$name]);
-        if ($cmd === 'revoke' && !$n && $db->fetch("SELECT id FROM site_api_keys WHERE name = ?", [$name])) $n = 1;
-        echo $n ? "Key \"$name\" " . ($cmd === 'revoke' ? "revoked" : "deleted") . ".\n" : "No key named \"$name\".\n";
-        exit($n ? 0 : 1);
+        $row = $keys->findByName($name);
+        if (!$row) { echo "No key named \"$name\".\n"; exit(1); }
+        if ($cmd === 'revoke') $keys->setActive((int) $row['id'], false);
+        else $keys->delete((int) $row['id']);
+        echo "Key \"$name\" " . ($cmd === 'revoke' ? "revoked" : "deleted") . ".\n";
     }
 } catch (Throwable $e) {
     fwrite(STDERR, "Error: " . $e->getMessage() . "\n");
