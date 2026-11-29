@@ -155,7 +155,7 @@
                 }
 
                 // Redirect to app
-                window.location.href = '/';
+                window.location.href = (function(){var n=new URLSearchParams(location.search).get('next')||sessionStorage.getItem('login_next')||'';return (/^\/(?!\/)[\w\-\/?=&%.]*$/.test(n))?n:'/';})();
             } catch (err) {
                 showError('Connection error. Please try again.');
                 btn.disabled = false;
@@ -230,9 +230,12 @@
             document.getElementById('verificationNotice').style.display = 'none';
         }
 
+        // Remember where to return to (e.g. /link?code=… from a TV) across provider redirects
+        (function(){var n=new URLSearchParams(location.search).get('next');if(n){sessionStorage.setItem('login_next',n);}else{sessionStorage.removeItem('login_next');}})();
+
         // If already authenticated, redirect to app
         if (localStorage.getItem('access_token')) {
-            window.location.href = '/';
+            window.location.href = (function(){var n=new URLSearchParams(location.search).get('next')||sessionStorage.getItem('login_next')||'';return (/^\/(?!\/)[\w\-\/?=&%.]*$/.test(n))?n:'/';})();
         }
     })();
     </script>

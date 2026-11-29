@@ -59,7 +59,7 @@ if (!$googleOn && !$appleOn) return;
             localStorage.setItem('token_expires', Date.now() + (t.expires_in * 1000));
             localStorage.setItem('user', JSON.stringify(t.user));
             localStorage.setItem('remember', '1');
-            window.location.href = '/';
+            window.location.href = (function(){var n=new URLSearchParams(location.search).get('next')||sessionStorage.getItem('login_next')||'';return (/^\/(?!\/)[\w\-\/?=&%.]*$/.test(n))?n:'/';})();
         } catch (e) {
             fail('Connection error. Please try again.');
         }

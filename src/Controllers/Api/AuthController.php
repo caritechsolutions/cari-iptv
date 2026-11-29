@@ -182,6 +182,120 @@ class AuthController extends BaseApiController
         ], 200);
     }
 
+    // =========================================================================
+    // DEVICE LINKING (TV / Roku / set-top sign-in with a code)
+    // =========================================================================
+
+    /**
+     * POST /api/v1/auth/device/start   (public — called by the TV)
+     * Body: { device_name?, device_type? }
+     * Returns the code to show on screen and the secret to poll with.
+     */
+    public function deviceStart(): void
+    {
+        $input = $this->getJsonInput();
+        $link = new \CariIPTV\Services\DeviceLinkService($this->auth);
+        $data = $link->start([
+            'device_name' => $input['device_name'] ?? null,
+            'device_type' => $input['device_type'] ?? 'tv',
+        ]);
+        $site = $this->auth->siteUrl();
+        $data['verification_url'] = $site . '/link';
+        $data['verification_url_complete'] = $site . '/link?code=' . $data['user_code'];
+
+        header('Cache-Control: no-store');
+        $this->json(['data' => $data], 200);
+    }
+
+    /**
+     * POST /api/v1/auth/device/poll   (public — called by the TV every `interval` seconds)
+     * Body: { device_code }
+     * 200 + session once approved; otherwise 400 with code AUTHORIZATION_PENDING,
+     * SLOW_DOWN, ACCESS_DENIED, EXPIRED_TOKEN or INVALID_CODE.
+     */
+    public function devicePoll(): void
+    {
+        $input = $this->getJsonInput();
+        $deviceCode = trim((string) ($input['device_code'] ?? ''));
+        if ($deviceCode === '') {
+            $this->error('device_code is required', 400, 'VALIDATION_ERROR');
+            return;
+        }
+
+        $result = (new \CariIPTV\Services\DeviceLinkService($this->auth))->poll($deviceCode);
+        header('Cache-Control: no-store');
+        switch ($result['status']) {
+            case 'approved':
+                $s = $result['session'];
+                $this->json(['data' => [
+                    'access_token' => $s['access_token'],
+                    'refresh_token' => $s['refresh_token'],
+                    'expires_in' => $s['expires_in'],
+                    'token_type' => $s['token_type'],
+                    'user' => $s['user'],
+                ]], 200);
+                return;
+            case 'pending':
+                $this->error('Waiting for the code to be entered', 400, 'AUTHORIZATION_PENDING');
+                return;
+            case 'slow_down':
+                $this->error('Polling too quickly', 400, 'SLOW_DOWN');
+                return;
+            case 'denied':
+                $this->error('Sign-in was declined', 400, 'ACCESS_DENIED');
+                return;
+            case 'expired':
+                $this->error('The code has expired', 400, 'EXPIRED_TOKEN');
+                return;
+            default:
+                $this->error('Unknown device code', 400, 'INVALID_CODE');
+        }
+    }
+
+    /**
+     * POST /api/v1/auth/device/lookup   (signed-in viewer)
+     * Body: { user_code } → which device is asking, so the viewer can confirm
+     */
+    public function deviceLookup(): void
+    {
+        $this->deviceDecision(null);
+    }
+
+    /**
+     * POST /api/v1/auth/device/approve   (signed-in viewer)
+     * Body: { user_code, allow?: bool (default true) }
+     */
+    public function deviceApprove(): void
+    {
+        $input = $this->getJsonInput();
+        $this->deviceDecision(!array_key_exists('allow', $input) || !empty($input['allow']), $input);
+    }
+
+    private function deviceDecision(?bool $allow, ?array $input = null): void
+    {
+        $subscriberId = $this->auth->validateRequest();
+        if (!$subscriberId) {
+            $this->error('Unauthorized', 401, 'UNAUTHORIZED');
+            return;
+        }
+        $input ??= $this->getJsonInput();
+        $userCode = trim((string) ($input['user_code'] ?? ''));
+        if ($userCode === '') {
+            $this->error('user_code is required', 400, 'VALIDATION_ERROR');
+            return;
+        }
+
+        $link = new \CariIPTV\Services\DeviceLinkService($this->auth);
+        $result = $allow === null ? $link->lookup($subscriberId, $userCode) : $link->approve($subscriberId, $userCode, $allow);
+        header('Cache-Control: no-store');
+        if (!$result['success']) {
+            $this->error($result['error'], $result['code'] === 'TOO_MANY_ATTEMPTS' ? 429 : 404, $result['code']);
+            return;
+        }
+        unset($result['success']);
+        $this->json(['data' => $result], 200);
+    }
+
     /**
      * POST /api/v1/auth/refresh
      * Body: { refresh_token }

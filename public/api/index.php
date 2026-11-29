@@ -98,6 +98,9 @@ $router->group(['prefix' => 'api/v1'], function ($router) {
     $router->post('/auth/social', [AuthController::class, 'social']);
     $router->get('/auth/providers', [AuthController::class, 'providers']);
     $router->post('/auth/refresh', [AuthController::class, 'refresh']);
+    // TV / Roku sign-in with a code shown on screen
+    $router->post('/auth/device/start', [AuthController::class, 'deviceStart']);
+    $router->post('/auth/device/poll', [AuthController::class, 'devicePoll']);
     $router->post('/auth/logout', [AuthController::class, 'logout']);
     $router->post('/auth/forgot-password', [AuthController::class, 'forgotPassword']);
     $router->get('/auth/reset-password/{token}', [AuthController::class, 'checkResetToken']);
@@ -105,6 +108,8 @@ $router->group(['prefix' => 'api/v1'], function ($router) {
 
     // ----- Authenticated user endpoints -----
     $router->get('/auth/me', [AuthController::class, 'me'], ['api_auth']);
+    $router->post('/auth/device/lookup', [AuthController::class, 'deviceLookup'], ['api_auth']);
+    $router->post('/auth/device/approve', [AuthController::class, 'deviceApprove'], ['api_auth']);
     $router->post('/auth/watch-progress', [AuthController::class, 'updateWatchProgress'], ['api_auth']);
     $router->get('/auth/watch-progress', [AuthController::class, 'getWatchProgress'], ['api_auth']);
     $router->get('/auth/watch-progress/batch', [AuthController::class, 'getBatchWatchProgress'], ['api_auth']);

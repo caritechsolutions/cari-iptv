@@ -108,6 +108,12 @@ if ($uri === '/delete-account') {
     exit;
 }
 
+// Link a TV: enter the code shown on a Roku / smart TV / set-top box
+if ($uri === '/link' || $uri === '/activate' || $uri === '/tv') {
+    $controller->link();
+    exit;
+}
+
 // Public privacy policy (text edited in Admin → Settings → Legal)
 if ($uri === '/privacy' || $uri === '/privacy-policy') {
     $controller->privacy();

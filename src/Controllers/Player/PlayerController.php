@@ -95,6 +95,18 @@ class PlayerController
     }
 
     /**
+     * Serve the "link a TV" page: the viewer enters the code shown on a
+     * Roku / TV / set-top box to sign that device in.
+     */
+    public function link(): void
+    {
+        [$siteName, $siteLogo] = $this->siteBranding();
+        $prefillCode = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($_GET['code'] ?? '')));
+        $prefillCode = substr($prefillCode, 0, 8);
+        include BASE_PATH . '/templates/player/link.php';
+    }
+
+    /**
      * Serve the public privacy policy page
      */
     public function privacy(string $which = 'privacy'): void

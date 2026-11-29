@@ -284,3 +284,25 @@ No migration. Part of the IPTV backend (root `update.sh`). Not deployed. Until a
   account deletion and password login tells such users to use their provider button.
 - Settings group `auth` (Admin → Settings → Sign-in). Table `subscriber_identities` (migration 040).
 - Apple: with `authorization_code` the backend exchanges it for a refresh token and revokes it on account deletion.
+
+## 13. Device linking — sign in a TV / Roku / set-top box with a code
+
+Devices without a keyboard sign in with the OAuth device grant (RFC 8628).
+Service: `DeviceLinkService`; tables `device_link_codes`, `device_link_attempts`
+(migration 041); web page `/link` (aliases `/activate`, `/tv`).
+
+| Endpoint | Auth | Body | Returns |
+|---|---|---|---|
+| `POST /api/v1/auth/device/start` | none | `{device_name?, device_type?}` | `{device_code, user_code "XXXX-XXXX", verification_url, verification_url_complete, expires_in 900, interval 5}` |
+| `POST /api/v1/auth/device/poll` | none | `{device_code}` | 200 + the same session object as `/auth/login`, or 400 with `error.code` = `AUTHORIZATION_PENDING`, `SLOW_DOWN`, `ACCESS_DENIED`, `EXPIRED_TOKEN`, `INVALID_CODE` |
+| `POST /api/v1/auth/device/lookup` | Bearer | `{user_code}` | `{device_name, device_type, expires_in}` (404 `INVALID_CODE`, 429 `TOO_MANY_ATTEMPTS`) |
+| `POST /api/v1/auth/device/approve` | Bearer | `{user_code, allow?}` | `{approved, device_name}` |
+
+Device flow: call `start`, show `user_code` and `verification_url`, poll every
+`interval` seconds; on `SLOW_DOWN` add 5 s; on `EXPIRED_TOKEN` call `start`
+again and show the new code; on 200 store the tokens as after a normal login.
+
+Notes: only the SHA-256 of `device_code` is stored; codes are single use and
+last 15 minutes; the code alphabet has no vowels or look-alike characters;
+10 wrong codes in 15 minutes locks approval for that viewer. `/login?next=/link?code=…`
+returns the viewer to the link page after signing in (same-site paths only).

@@ -1133,7 +1133,7 @@ class SubscriberAuthService
     /**
      * Public site URL (admin setting, falling back to the current host)
      */
-    private function siteUrl(): string
+    public function siteUrl(): string
     {
         $settings = new SettingsService();
         $siteUrl = $settings->get('site_url', '', 'general');
