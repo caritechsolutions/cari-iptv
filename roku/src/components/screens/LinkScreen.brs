@@ -117,7 +117,7 @@ sub onTick()
         startLink()
         return
     end if
-    mins = Int(remaining / 60)
+    mins = remaining \ 60
     secs = remaining mod 60
     s = secs.ToStr()
     if secs < 10 then s = "0" + s

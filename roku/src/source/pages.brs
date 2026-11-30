@@ -136,7 +136,7 @@ function LoadGuide(req as object, cfg as object) as object
 
     ' the grid starts on the half hour before now and covers the next 24 hours
     now = CreateObject("roDateTime").AsSeconds()
-    startSec = Int((now - 900) / 1800) * 1800
+    startSec = ((now - 900) \ 1800) * 1800   ' whole-number division: see AddFiller
     endSec = startSec + 24 * 3600
     guide = BuildGuide(ch.data, epg.data, ctx, startSec, endSec)
 

@@ -27,7 +27,7 @@ function YearAndGenres(c as object) as string
     runtime = Int2(c.runtime)
     if runtime > 0 then
         if runtime >= 60 then
-            hours = Int(runtime / 60)
+            hours = runtime \ 60
             mins = runtime mod 60
             parts.Push(hours.ToStr() + "h " + mins.ToStr() + "m")
         else
@@ -253,8 +253,10 @@ end function
 sub AddFiller(list as object, fromSec as integer, toSec as integer, label as string)
     t = fromSec
     while t < toSec
-        stopAt = (Int(t / 7200) + 1) * 7200
-        if stopAt > toSec then stopAt = toSec
+        ' whole-number division (\): the / operator works in single-precision floats,
+        ' which cannot hold a present-day timestamp exactly
+        stopAt = ((t \ 7200) + 1) * 7200
+        if stopAt > toSec or stopAt <= t then stopAt = toSec
         if stopAt - t >= 60 then list.Push({ title: label, desc: "", start: t, dur: stopAt - t, filler: true })
         t = stopAt
     end while
