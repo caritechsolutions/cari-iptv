@@ -123,8 +123,8 @@ function LoadPlayback(req as object, cfg as object) as object
     return { ok: true, status: 200, code: "", message: "", data: data }
 end function
 
-' Programme guide. Returns the response plus a ContentNode tree for the TimeGrid
-' (built here, off the render thread, because it can run to thousands of nodes).
+' Programme guide: every channel with a gap-free schedule from three hours ago (on the
+' hour) to 24 hours ahead, the same window the web and mobile guides use.
 function LoadGuide(req as object, cfg as object) as object
     ctx = { base: cfg.apiBase, ent: req.ent, adult: false }
     if IsAA(req.ent) then ctx.adult = Truthy(req.ent.adult_enabled)
@@ -134,31 +134,14 @@ function LoadGuide(req as object, cfg as object) as object
     epg = ApiCall({ path: "/epg?limit=120" }, cfg)
     if not epg.ok and (epg.code = "UNAUTHORIZED" or epg.code = "NETWORK") then return epg
 
-    ' the grid starts on the half hour before now and covers the next 24 hours
     now = CreateObject("roDateTime").AsSeconds()
-    startSec = ((now - 900) \ 1800) * 1800   ' whole-number division: see AddFiller
-    endSec = startSec + 24 * 3600
-    guide = BuildGuide(ch.data, epg.data, ctx, startSec, endSec)
-
-    root = CreateObject("roSGNode", "ContentNode")
-    for each row in guide
-        chNode = root.createChild("ContentNode")
-        chNode.id = row.id.ToStr()
-        chNode.title = row.title
-        chNode.update({ hdSmallIconUrl: row.image }, true)
-        chNode.addFields({ locked: row.locked, channelNumber: row.number })
-        for each p in row.programmes
-            pn = chNode.createChild("ContentNode")
-            pn.title = p.title
-            pn.description = p.desc
-            pn.playStart = p.start
-            pn.playDuration = p.dur
-        end for
-    end for
+    startSec = ((now \ 3600) - 3) * 3600      ' whole-number division: see AddFiller
+    endSec = startSec + 27 * 3600
+    rows = BuildGuide(ch.data, epg.data, ctx, startSec, endSec)
 
     note = ""
-    if guide.Count() = 0 then note = "No channels to show yet."
-    return { ok: true, status: 200, code: "", message: "", data: { startSec: startSec, count: guide.Count(), note: note }, node: root }
+    if rows.Count() = 0 then note = "No channels to show yet."
+    return { ok: true, status: 200, code: "", message: "", data: { startSec: startSec, endSec: endSec, rows: rows, note: note } }
 end function
 
 ' Which video codecs an HLS master playlist offers

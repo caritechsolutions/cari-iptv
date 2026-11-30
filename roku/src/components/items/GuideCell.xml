@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- One programme block in the guide.
+     cell = { w, title, time, airing, past, filler, focused, progress (0-1000) } -->
+<component name="GuideCell" extends="Group">
+    <interface>
+        <field id="cell" type="assocarray" onChange="render" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/items/GuideCell.brs" />
+    <children>
+        <Rectangle id="base" height="84" />
+        <Rectangle id="tint" height="84" visible="false" />
+        <Label id="title" translation="[14, 12]" height="34" maxLines="1">
+            <Font role="font" uri="font:BoldSystemFontFile" size="26" />
+        </Label>
+        <Label id="time" translation="[14, 48]" height="26" maxLines="1" color="0xFFFFFF8C">
+            <Font role="font" uri="font:SystemFontFile" size="20" />
+        </Label>
+        <Rectangle id="track" height="4" translation="[0, 80]" color="0xFFFFFF1F" visible="false" />
+        <Rectangle id="bar" height="4" translation="[0, 80]" visible="false" />
+        <Group id="frame" visible="false">
+            <Rectangle id="fTop" height="4" color="0xFFFFFFFF" />
+            <Rectangle id="fBottom" height="4" translation="[0, 80]" color="0xFFFFFFFF" />
+            <Rectangle id="fLeft" width="4" height="84" color="0xFFFFFFFF" />
+            <Rectangle id="fRight" width="4" height="84" color="0xFFFFFFFF" />
+        </Group>
+    </children>
+</component>

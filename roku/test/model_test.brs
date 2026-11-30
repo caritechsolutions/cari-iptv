@@ -95,10 +95,10 @@ sub main()
     p1 = g[0].programmes
     ok1 = (p1[0].title = "Early" and p1[0].start = t0 and p1[0].dur = 1800)
     ok1 = ok1 and (p1[1].title = "Overlap" and p1[1].start = t0 + 1800 and p1[1].dur = 1800 and p1[1].desc = "d")
-    ok1 = ok1 and (p1[2].filler and p1[2].start = t0 + 3600 and p1[2].dur = 3600)
+    ok1 = ok1 and (p1[2].filler and p1[2].title = "One Content" and p1[2].desc = "Regular programming on One" and p1[2].start = t0 + 3600 and p1[2].dur = 3600)
     ok1 = ok1 and (p1[3].title = "AfterGap" and p1[3].start = t0 + 7200)
     ok1 = ok1 and (p1[4].filler and p1[4].start = t0 + 10800 and p1[4].dur = 3600 and p1.Count() = 5)
-    check("guide: clip, de-overlap, fill gaps", ok1)
+    check("guide: clip, de-overlap, fill gaps with '<Channel> Content'", ok1)
     contiguous = true
     for each row in g
         cur = t0
@@ -109,7 +109,18 @@ sub main()
         if cur <> t0 + 4 * 3600 then contiguous = false
     end for
     check("guide: every row covers the whole window with no gaps", contiguous)
-    check("guide: channel without data gets its own name in 2h blocks", g[1].programmes.Count() = 2 and g[1].programmes[0].title = "Two" and g[1].programmes[0].dur = 7200)
+    check("guide: channel without data gets hourly placeholder blocks", g[1].programmes.Count() = 4 and g[1].programmes[0].title = "Two Content" and g[1].programmes[0].dur = 3600)
+    ' a gap that starts mid-hour is cut on the hour
+    gh = BuildGuide(gch, ParseJson("[{""channel_id"":2,""programmes"":[{""title"":""P"",""start_time"":""2026-11-30T14:00:00Z"",""end_time"":""2026-11-30T14:20:00Z""}]}]"), ctx, t0, t0 + 7200)
+    p2 = gh[1].programmes
+    check("guide: mid-hour gap cut on the hour", p2.Count() = 3 and p2[1].start = t0 + 1200 and p2[1].dur = 2400 and p2[2].start = t0 + 3600)
+    ' a sliver under a minute is absorbed, not dropped
+    gs = BuildGuide(gch, ParseJson("[{""channel_id"":2,""programmes"":[{""title"":""P"",""start_time"":""2026-11-30T14:00:00Z"",""end_time"":""2026-11-30T14:59:30Z""}]}]"), ctx, t0, t0 + 7200)
+    p3 = gs[1].programmes
+    check("guide: sub-minute sliver absorbed", p3.Count() = 2 and p3[0].dur = 3600 and p3[1].start = t0 + 3600)
+
+    ' ---- which programme is on at a time
+    check("ProgrammeAt inside / edges / outside", ProgrammeAt(p1, t0) = 0 and ProgrammeAt(p1, t0 + 1799) = 0 and ProgrammeAt(p1, t0 + 1800) = 1 and ProgrammeAt(p1, t0 + 4 * 3600 - 1) = 4 and ProgrammeAt(p1, t0 + 4 * 3600) = -1 and ProgrammeAt(p1, t0 - 1) = -1 and ProgrammeAt([], t0) = -1)
 
     ' ---- now / next
     nn = NowNext(ParseJson("{""now_playing"":{""title"":""News"",""end_time"":""2026-11-30 15:00:00""},""next_up"":{""title"":""Sport"",""start_time"":""2026-11-30 15:00:00""}}"))

@@ -139,7 +139,7 @@ sub openPage(index as integer)
 
     if e.pageType = "live_tv" then
         ' the programme guide; reloaded when it is more than ten minutes old
-        if m.guide.content <> invalid and NowSeconds() - m.guideStamp < 600 then
+        if m.guideStamp > 0 and NowSeconds() - m.guideStamp < 600 then
             m.guide.visible = true
             if m.wantRows = true then focusBody()
             m.wantRows = false
@@ -190,17 +190,19 @@ sub onGuide(event as object)
         m.top.authLost = true
         return
     end if
-    task = event.getRoSGNode()
-    if not res.ok or task.node = invalid or res.data.count = 0 then
+    msg = ""
+    if not res.ok then
         msg = res.message
-        if res.ok then msg = res.data.note
+    else if res.data = invalid or res.data.rows = invalid or res.data.rows.Count() = 0 then
+        msg = "No channels to show yet."
+    end if
+    if msg <> "" then
         m.note.text = msg + "  Press OK to try again."
         m.note.visible = true
         return
     end if
     m.note.visible = false
-    m.guide.startSec = res.data.startSec
-    m.guide.content = task.node
+    m.guide.data = res.data
     m.guideStamp = NowSeconds()
     m.guide.visible = true
     if m.area = "guide" or m.wantRows = true then focusBody()
@@ -338,6 +340,7 @@ function focusBody() as boolean
         m.signOut.setFocus(true)
     else if m.guide.visible then
         m.area = "guide"
+        m.guide.active = true
         m.guide.callFunc("takeFocus")
     else if m.rows.visible then
         focusRows()
@@ -355,6 +358,7 @@ sub focusNav()
     m.area = "nav"
     m.cursor = m.page
     m.rows.drawFocusFeedback = false
+    m.guide.active = false
     m.nav.setFocus(true)
     paintNav()
 end sub

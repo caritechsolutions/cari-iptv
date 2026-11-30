@@ -203,8 +203,9 @@ end function
 ' ---------- programme guide ----------
 ' channels: /channels list, groups: /epg list ([{channel_id, programmes:[…]}]).
 ' Returns [{ id, title, image, locked, number, programmes: [{ title, desc, start, dur, filler }] }]
-' Every channel gets a gap-free, non-overlapping schedule from startSec to endSec, so
-' every cell of the grid can be focused and selected.
+' Every channel gets a gap-free, non-overlapping schedule from startSec to endSec. Gaps,
+' and channels with no guide data, are filled with hourly "<Channel> Content" blocks, as
+' in the web player and the mobile app.
 function BuildGuide(channels as dynamic, groups as dynamic, ctx as object, startSec as integer, endSec as integer) as object
     byChannel = {}
     if IsArr(groups) then
@@ -229,7 +230,7 @@ function BuildGuide(channels as dynamic, groups as dynamic, ctx as object, start
                         if s < cursor then s = cursor
                         if e > endSec then e = endSec
                         if e - s >= 60 then
-                            if s > cursor then AddFiller(row.programmes, cursor, s, "No programme information")
+                            if s > cursor then AddFiller(row.programmes, cursor, s, it.title)
                             title = Str2(p.title)
                             if title = "" then title = it.title
                             row.programmes.Push({ title: title, desc: Str2(p.description), start: s, dur: e - s, filler: false })
@@ -238,29 +239,49 @@ function BuildGuide(channels as dynamic, groups as dynamic, ctx as object, start
                     end if
                 end for
             end if
-            if cursor < endSec then
-                label = "No programme information"
-                if row.programmes.Count() = 0 then label = it.title
-                AddFiller(row.programmes, cursor, endSec, label)
-            end if
+            if cursor < endSec then AddFiller(row.programmes, cursor, endSec, it.title)
             out.Push(row)
         end if
     end for
     return out
 end function
 
-' Placeholder cells, cut on the hour and at most two hours long
-sub AddFiller(list as object, fromSec as integer, toSec as integer, label as string)
+' Placeholder blocks cut on the hour
+sub AddFiller(list as object, fromSec as integer, toSec as integer, channelName as string)
     t = fromSec
     while t < toSec
         ' whole-number division (\): the / operator works in single-precision floats,
         ' which cannot hold a present-day timestamp exactly
-        stopAt = ((t \ 7200) + 1) * 7200
+        stopAt = ((t \ 3600) + 1) * 3600
         if stopAt > toSec or stopAt <= t then stopAt = toSec
-        if stopAt - t >= 60 then list.Push({ title: label, desc: "", start: t, dur: stopAt - t, filler: true })
+        if stopAt - t >= 60 then
+            list.Push({ title: channelName + " Content", desc: "Regular programming on " + channelName, start: t, dur: stopAt - t, filler: true })
+        else if list.Count() > 0 then
+            ' a sliver under a minute: give it to the block before it so the row stays gap-free
+            last = list[list.Count() - 1]
+            if last.start + last.dur = t then last.dur = last.dur + (stopAt - t)
+        end if
         t = stopAt
     end while
 end sub
+
+' Index of the programme on air at `sec` in a gap-free schedule (-1 if outside it)
+function ProgrammeAt(programmes as object, sec as integer) as integer
+    lo = 0
+    hi = programmes.Count() - 1
+    while lo <= hi
+        middle = (lo + hi) \ 2
+        p = programmes[middle]
+        if sec < p.start then
+            hi = middle - 1
+        else if sec >= p.start + p.dur then
+            lo = middle + 1
+        else
+            return middle
+        end if
+    end while
+    return -1
+end function
 
 ' "Now" and "Next" lines for a channel record from /channels/{id}
 function NowNext(c as dynamic) as object
