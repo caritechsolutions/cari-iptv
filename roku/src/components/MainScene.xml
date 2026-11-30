@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MainScene" extends="Scene">
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common.brs" />
+    <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+    <children>
+        <Rectangle id="bg" width="1920" height="1080" />
+        <HomeScreen id="home" visible="false" />
+        <LinkScreen id="link" visible="false" />
+        <PlayerScreen id="player" visible="false" />
+
+        <Group id="loading" visible="false">
+            <Poster id="loadingLogo" uri="pkg:/images/logo.png" width="480" height="160" translation="[720, 400]" loadDisplayMode="scaleToFit" />
+            <Label id="loadingText" text="Loading..." width="1920" horizAlign="center" translation="[0, 610]" color="0xFFFFFF99" font="font:MediumSystemFont" />
+        </Group>
+
+        <Group id="errorBox" visible="false">
+            <Label id="errorTitle" text="Something went wrong" width="1920" horizAlign="center" translation="[0, 400]" font="font:LargeBoldSystemFont" />
+            <Label id="errorText" width="1400" wrap="true" maxLines="4" horizAlign="center" translation="[260, 480]" color="0xFFFFFFB3" font="font:MediumSystemFont" />
+            <Label text="Press OK to try again" width="1920" horizAlign="center" translation="[0, 680]" color="0xFFFFFF80" font="font:SmallSystemFont" />
+        </Group>
+    </children>
+</component>

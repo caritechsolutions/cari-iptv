@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Top menu + the rows of the selected page, with details of the focused title above the rows. -->
+<component name="HomeScreen" extends="Group">
+    <interface>
+        <!-- { nav: [{label, pageType, layoutId}], ent, user } -->
+        <field id="setup" type="assocarray" onChange="onSetup" />
+        <field id="playRequest" type="assocarray" alwaysNotify="true" />
+        <field id="signedOut" type="boolean" value="false" alwaysNotify="true" />
+        <field id="authLost" type="boolean" value="false" alwaysNotify="true" />
+        <function name="takeFocus" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common.brs" />
+    <script type="text/brightscript" uri="pkg:/components/screens/HomeScreen.brs" />
+    <children>
+        <Poster id="backdrop" width="1920" height="1080" opacity="0.0" loadDisplayMode="scaleToZoom" loadWidth="1280" loadHeight="720" />
+        <Rectangle id="veil" width="1920" height="1080" />
+
+        <Poster id="logo" uri="pkg:/images/logo.png" width="240" height="80" translation="[90, 44]" loadDisplayMode="scaleToFit" />
+        <Group id="nav" translation="[400, 62]" />
+
+        <Group id="details" translation="[90, 170]">
+            <Label id="title" width="1300" maxLines="1">
+                <Font role="font" uri="font:BoldSystemFontFile" size="58" />
+            </Label>
+            <Label id="meta" width="1300" translation="[0, 84]" maxLines="1">
+                <Font role="font" uri="font:SystemFontFile" size="28" />
+            </Label>
+            <Label id="synopsis" width="1150" translation="[0, 134]" wrap="true" maxLines="3" lineSpacing="6" color="0xFFFFFFB3">
+                <Font role="font" uri="font:SystemFontFile" size="28" />
+            </Label>
+        </Group>
+
+        <RowList id="rows" translation="[90, 470]" visible="false" />
+
+        <Label id="note" width="1920" horizAlign="center" translation="[0, 520]" color="0xFFFFFF99" visible="false">
+            <Font role="font" uri="font:SystemFontFile" size="34" />
+        </Label>
+
+        <Group id="settings" translation="[90, 220]" visible="false">
+            <Label text="Account">
+                <Font role="font" uri="font:BoldSystemFontFile" size="48" />
+            </Label>
+            <Label id="account" translation="[0, 90]" color="0xFFFFFFCC">
+                <Font role="font" uri="font:SystemFontFile" size="32" />
+            </Label>
+            <Label id="about" translation="[0, 144]" color="0xFFFFFF80">
+                <Font role="font" uri="font:SystemFontFile" size="26" />
+            </Label>
+            <Button id="signOut" text="Sign out of this TV" translation="[0, 230]" minWidth="420" showFocusFootprint="true" />
+        </Group>
+
+        <Timer id="backdropTimer" repeat="false" duration="0.35" />
+    </children>
+</component>

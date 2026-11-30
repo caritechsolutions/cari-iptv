@@ -1,0 +1,7 @@
+{
+    "rootDir": "build/coopcable",
+    "files": ["manifest", "source/**/*", "components/**/*", "images/**/*"],
+    "createPackage": false,
+    "copyToStaging": false,
+    "diagnosticFilters": []
+}

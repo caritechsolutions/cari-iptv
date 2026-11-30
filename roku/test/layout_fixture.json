@@ -1,0 +1,16 @@
+{"data":{"id":7,"name":"TV Home","platform":"tv","status":"published","sections":[
+ {"id":1,"section_type":"hero_slideshow","title":"","settings":{"auto_rotate":true},"items":[
+   {"id":1,"content_type":"movie","content_id":3,"settings":[],"content":{"id":3,"title":"Heat","year":1995,"poster_url":"/uploads/vod/3/p.webp","backdrop_url":"https://img/heat-b.jpg","stream_url":"/c/3/master.m3u8","synopsis":"A heist.","is_free":true,"is_restricted":false}},
+   {"id":2,"content_type":"series","content_id":9,"settings":[],"content":{"id":9,"title":"Black Sails","poster_url":"/p9.webp","backdrop_url":null,"is_free":true}},
+   {"id":3,"content_type":"movie","content_id":44,"settings":[],"content":null}]},
+ {"id":2,"section_type":"content_row","title":"New Movies","settings":{"source":"latest","card_style":"poster"},"items":[
+   {"id":0,"content_type":"movie","content_id":3,"settings":[],"content":{"id":3,"title":"Heat","poster_url":"/uploads/vod/3/p.webp","backdrop_url":"https://img/heat-b.jpg","is_free":true}}]},
+ {"id":3,"section_type":"continue_watching","title":"Continue Watching","settings":{},"items":[]},
+ {"id":4,"section_type":"content_row","title":"Wide","settings":{"card_style":"backdrop"},"items":[
+   {"id":0,"content_type":"movie","content_id":3,"settings":[],"content":{"id":3,"title":"Heat","poster_url":"/p.webp","backdrop_url":"/b.webp","is_free":true}}]},
+ {"id":5,"section_type":"content_row","title":"Empty row","settings":{},"items":[]},
+ {"id":6,"section_type":"channel_row","title":"Live TV","settings":{"source":"all"},"items":[
+   {"id":0,"content_type":"channel","content_id":5,"settings":[],"content":{"id":5,"name":"CBC TV8","logo_url":"/l5.webp","stream_url":"http://s/8.m3u8","is_free":true}},
+   {"id":0,"content_type":"channel","content_id":6,"settings":[],"content":{"id":6,"name":"NCN","logo_url":"/l6.webp","stream_url":"http://s/6.m3u8","is_free":true}}]},
+ {"id":7,"section_type":"text_divider","title":"More","settings":{},"items":[]}
+]}}

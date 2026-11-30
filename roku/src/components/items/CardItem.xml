@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- One card in a row. cardStyle: hero | poster | backdrop | channel -->
+<component name="CardItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="render" />
+        <field id="width" type="float" onChange="render" />
+        <field id="height" type="float" onChange="render" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/items/CardItem.brs" />
+    <children>
+        <Rectangle id="plate" />
+        <Label id="fallback" horizAlign="center" vertAlign="center" wrap="true" maxLines="3" color="0xFFFFFF99">
+            <Font role="font" uri="font:SystemFontFile" size="24" />
+        </Label>
+        <Poster id="art" />
+        <Rectangle id="strip" color="0x000000B3" visible="false" />
+        <Label id="caption" horizAlign="left" vertAlign="center">
+            <Font role="font" uri="font:SystemFontFile" size="24" />
+        </Label>
+        <Rectangle id="lockPlate" color="0x000000CC" width="118" height="36" translation="[10, 10]" visible="false" />
+        <Label id="lockText" text="LOCKED" width="118" height="36" translation="[10, 10]" horizAlign="center" vertAlign="center" visible="false">
+            <Font role="font" uri="font:BoldSystemFontFile" size="18" />
+        </Label>
+    </children>
+</component>

@@ -1,0 +1,65 @@
+sub init()
+    m.video = m.top.findNode("video")
+    m.errorBox = m.top.findNode("errorBox")
+    m.errorText = m.top.findNode("errorText")
+    m.video.observeField("state", "onState")
+
+    ' HTTPS streams: trust the system certificate bundle
+    agent = CreateObject("roHttpAgent")
+    agent.SetCertificatesFile("common:/certs/ca-bundle.crt")
+    agent.InitClientCertificates()
+    m.video.setHttpAgent(agent)
+end sub
+
+sub onContent()
+    c = m.top.content
+    if c = invalid or c.url = invalid or c.url = "" then return
+    m.errorBox.visible = false
+
+    node = CreateObject("roSGNode", "ContentNode")
+    node.url = c.url
+    node.streamFormat = StreamFormat(c.url)
+    node.title = c.title
+    if c.live = true then node.live = true
+
+    m.video.control = "stop"
+    m.video.content = node
+    m.video.control = "play"
+end sub
+
+function takeFocus() as boolean
+    m.video.setFocus(true)
+    return true
+end function
+
+function stopPlayback() as boolean
+    m.video.control = "stop"
+    m.video.content = invalid
+    return true
+end function
+
+sub closePlayer()
+    stopPlayback()
+    m.errorBox.visible = false
+    m.top.closed = true
+end sub
+
+sub onState()
+    state = m.video.state
+    if state = "error" then
+        m.errorText.text = m.video.errorMsg + " (code " + m.video.errorCode.ToStr() + ")"
+        m.errorBox.visible = true
+        m.top.setFocus(true)
+    else if state = "finished" then
+        closePlayer()
+    end if
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    if key = "back" then
+        closePlayer()
+        return true
+    end if
+    return false
+end function

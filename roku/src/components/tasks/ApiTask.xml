@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Runs one request off the render thread.
+     request:  { op: "call" (default) | "bootstrap" | "page" | "playback", tag, ...op fields }
+     response: { ok, status, data, code, message, tag } -->
+<component name="ApiTask" extends="Task">
+    <interface>
+        <field id="request" type="assocarray" />
+        <field id="response" type="assocarray" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/source/http.brs" />
+    <script type="text/brightscript" uri="pkg:/source/model.brs" />
+    <script type="text/brightscript" uri="pkg:/source/pages.brs" />
+    <script type="text/brightscript" uri="pkg:/components/tasks/ApiTask.brs" />
+</component>
