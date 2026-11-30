@@ -56,6 +56,7 @@ sub onSetup()
     m.entries = s.nav
     m.cache = {}
     m.guideStamp = 0
+    m.top.guideVisible = false
     m.page = -1
     m.cursor = 0
     buildNav()
@@ -124,6 +125,7 @@ sub openPage(index as integer)
     m.cursor = index
     paintNav()
     e = m.entries[index]
+    if e.pageType <> "live_tv" then m.top.guideVisible = false
 
     m.rows.visible = false
     m.guide.visible = false
@@ -141,6 +143,7 @@ sub openPage(index as integer)
         ' the programme guide; reloaded when it is more than ten minutes old
         if m.guideStamp > 0 and NowSeconds() - m.guideStamp < 600 then
             m.guide.visible = true
+            m.top.guideVisible = true
             if m.wantRows = true then focusBody()
             m.wantRows = false
             return
@@ -205,6 +208,7 @@ sub onGuide(event as object)
     m.guide.data = res.data
     m.guideStamp = NowSeconds()
     m.guide.visible = true
+    m.top.guideVisible = true
     if m.area = "guide" or m.wantRows = true then focusBody()
     m.wantRows = false
 end sub

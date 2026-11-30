@@ -6,13 +6,17 @@
         <field id="closed" type="boolean" value="false" alwaysNotify="true" />
         <!-- live TV: +1 / -1 when the viewer asks for the next / previous channel -->
         <field id="zap" type="integer" value="0" alwaysNotify="true" />
+        <!-- true: small preview window over the programme guide; false: full screen -->
+        <field id="mini" type="boolean" value="false" onChange="applyMode" />
+        <!-- set when the stream could not be played -->
+        <field id="failed" type="boolean" value="false" alwaysNotify="true" />
         <function name="takeFocus" />
         <function name="stopPlayback" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />
     <script type="text/brightscript" uri="pkg:/components/screens/PlayerScreen.brs" />
     <children>
-        <Rectangle width="1920" height="1080" color="0x000000FF" />
+        <Rectangle id="black" width="1920" height="1080" color="0x000000FF" />
         <Video id="video" width="1920" height="1080" enableUI="true" />
 
         <!-- live TV banner: also the node that holds the remote during live playback -->

@@ -16,16 +16,23 @@
     <script type="text/brightscript" uri="pkg:/components/screens/GuideView.brs" />
     <children>
         <Group id="details" translation="[90, 160]">
-            <Label id="title" width="1500" maxLines="1">
+            <Label id="title" width="1150" maxLines="1">
                 <Font role="font" uri="font:BoldSystemFontFile" size="52" />
             </Label>
-            <Label id="when" width="1600" translation="[0, 74]" maxLines="1">
+            <Label id="when" width="1150" translation="[0, 74]" maxLines="1">
                 <Font role="font" uri="font:SystemFontFile" size="28" />
             </Label>
-            <Label id="desc" width="1300" translation="[0, 120]" wrap="true" maxLines="3" lineSpacing="6" color="0xFFFFFFB3">
+            <Label id="desc" width="1150" translation="[0, 120]" wrap="true" maxLines="3" lineSpacing="6" color="0xFFFFFFB3">
                 <Font role="font" uri="font:SystemFontFile" size="26" />
             </Label>
         </Group>
+
+        <!-- where the live preview plays (the video itself belongs to PlayerScreen, drawn on top) -->
+        <Rectangle id="previewBox" translation="[1290, 120]" width="540" height="304" />
+        <Label id="previewHint" translation="[1320, 120]" width="480" height="304" horizAlign="center" vertAlign="center" wrap="true" lineSpacing="8" color="0xFFFFFF99"
+               text="Press OK on a channel to watch it here. Press OK again for full screen.">
+            <Font role="font" uri="font:SystemFontFile" size="24" />
+        </Label>
 
         <!-- grid: channel column 330 wide, then 1400 for two hours of time -->
         <Group id="grid" translation="[90, 440]">

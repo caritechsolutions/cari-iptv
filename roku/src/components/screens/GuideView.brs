@@ -14,6 +14,7 @@ sub init()
     m.clock = m.top.findNode("clock")
     m.when.color = HexColor(m.cfg.primary)
     m.nowLine.color = HexColor(m.cfg.accent)
+    m.top.findNode("previewBox").color = HexColor(m.cfg.surface)
 
     ' geometry (1920x1080 design space)
     m.COLW = 330        ' channel column
@@ -326,7 +327,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
 
     else if key = "OK" or key = "play" then
         row = m.rows[m.fr]
-        m.top.selected = { type: "channel", id: row.id, title: row.title, locked: row.locked }
+        m.top.selected = { type: "channel", id: row.id, title: row.title, locked: row.locked, fromGuide: true }
         return true
     end if
     return false

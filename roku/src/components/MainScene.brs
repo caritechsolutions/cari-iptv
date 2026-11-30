@@ -19,6 +19,9 @@ sub init()
     m.home.observeField("authLost", "onSignedOut")
     m.player.observeField("closed", "onPlayerClosed")
     m.player.observeField("zap", "onZap")
+    m.player.observeField("failed", "onPlayerFailed")
+    m.home.observeField("guideVisible", "onGuideVisible")
+    m.previewId = 0      ' channel playing in the guide's preview window (0 = none)
     m.zapDelta = 0
     m.zapTries = 0
 
@@ -35,7 +38,7 @@ sub showOnly(name as string)
     m.errorBox.visible = (name = "error")
     m.link.visible = (name = "link")
     m.home.visible = (name = "home" or name = "player")
-    m.player.visible = (name = "player")
+    m.player.visible = (name = "player") or (name = "home" and m.previewId <> 0)
     m.link.active = (name = "link")
     m.screen = name
     if name = "loading" or name = "error" then m.top.setFocus(true)
@@ -77,6 +80,8 @@ end sub
 
 sub onSignedOut()
     m.player.callFunc("stopPlayback")
+    m.previewId = 0
+    m.player.mini = false
     showLink()
 end sub
 
@@ -94,9 +99,51 @@ sub onPlayRequest(event as object)
     end if
     if item.type <> "channel" and item.type <> "movie" then return
     if m.playPending = true then return
-    m.playPending = true
     m.zapDelta = 0
+    if item.type = "channel" and item.fromGuide = true then
+        ' in the guide: first OK tunes the preview window, OK on the same channel goes full screen
+        if m.previewId = item.id then
+            goFullScreen()
+            return
+        end if
+        m.playPending = true
+        RunApi({ op: "playback", tag: "preview", type: "channel", id: item.id, ent: m.ent }, "onPlayback")
+        return
+    end if
+    m.playPending = true
     RunApi({ op: "playback", tag: "playback", type: item.type, id: item.id, ent: m.ent }, "onPlayback")
+end sub
+
+' ---------- live preview window over the programme guide ----------
+sub onGuideVisible()
+    if m.home.guideVisible then
+        ' pick up where the viewer left off
+        last = Val(RegRead("last_channel"), 10)
+        if last > 0 and m.previewId = 0 and m.playPending <> true and m.screen = "home" then
+            m.playPending = true
+            RunApi({ op: "playback", tag: "previewQuiet", type: "channel", id: last, ent: m.ent }, "onPlayback")
+        end if
+    else
+        stopPreview()
+    end if
+end sub
+
+sub stopPreview()
+    if m.screen = "player" then return
+    m.player.callFunc("stopPlayback")
+    m.previewId = 0
+    m.player.visible = false
+    m.player.mini = false
+end sub
+
+sub goFullScreen()
+    showOnly("player")
+    m.player.mini = false
+    m.player.callFunc("takeFocus")
+end sub
+
+sub onPlayerFailed()
+    if m.player.failed and m.player.mini then stopPreview()
 end sub
 
 ' Live TV: next / previous channel from inside the player
@@ -113,11 +160,27 @@ end sub
 sub onPlayback(event as object)
     m.playPending = false
     res = event.getData()
-    if res.ok then
+    preview = (res.tag = "preview" or res.tag = "previewQuiet")
+    if res.ok and preview then
+        if not m.home.guideVisible or m.screen <> "home" then return   ' viewer moved on meanwhile
+        m.player.mini = true
+        m.player.content = res.data
+        m.previewId = res.data.id
+        RegWrite("last_channel", res.data.id.ToStr())
+        m.player.visible = true
+    else if res.ok then
         if m.zapDelta <> 0 and m.screen <> "player" then return   ' viewer left while the channel was changing
         showOnly("player")
+        m.player.mini = false
         m.player.content = res.data
         m.player.callFunc("takeFocus")
+        if res.data.live = true then
+            RegWrite("last_channel", res.data.id.ToStr())
+            if m.home.guideVisible then m.previewId = res.data.id
+        end if
+    else if res.tag = "previewQuiet" and res.code <> "UNAUTHORIZED" then
+        ' resuming the last channel failed quietly: the guide just shows its hint
+        return
     else if res.code = "UNAUTHORIZED" then
         showLink()
     else if res.code = "UNSUPPORTED_CODEC" and m.zapDelta <> 0 and m.zapTries < 40 and res.data <> invalid then
@@ -132,6 +195,16 @@ end sub
 
 sub onPlayerClosed()
     if m.screen <> "player" then return
+    c = m.player.content
+    if m.home.guideVisible and c <> invalid and c.live = true and not m.player.failed then
+        ' back from full screen to the guide: the channel keeps playing in the preview window
+        m.previewId = c.id
+        m.player.mini = true
+    else
+        m.player.callFunc("stopPlayback")
+        m.previewId = 0
+        m.player.mini = false
+    end if
     showOnly("home")
     m.home.callFunc("takeFocus")
 end sub

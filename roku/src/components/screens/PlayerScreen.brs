@@ -5,6 +5,7 @@ sub init()
     m.errorText = m.top.findNode("errorText")
     m.errorDetail = m.top.findNode("errorDetail")
     m.banner = m.top.findNode("banner")
+    m.black = m.top.findNode("black")
     m.keys = m.top.findNode("keys")
     m.bannerTimer = m.top.findNode("bannerTimer")
     m.top.findNode("bannerLine").color = HexColor(m.cfg.primary)
@@ -25,6 +26,7 @@ sub onContent()
     c = m.top.content
     if c = invalid or c.url = invalid or c.url = "" then return
     m.errorBox.visible = false
+    m.top.failed = false
     m.url = c.url
     m.live = (c.live = true)
 
@@ -36,7 +38,7 @@ sub onContent()
 
     m.video.control = "stop"
     ' live TV uses its own banner; films keep Roku's progress bar
-    m.video.enableUI = not m.live
+    m.video.enableUI = (not m.live) and (not m.top.mini)
     m.video.content = node
     m.video.control = "play"
 
@@ -51,9 +53,30 @@ sub onContent()
         nextText = ""
         if c.nxt <> invalid and c.nxt <> "" then nextText = "Next:  " + c.nxt
         m.top.findNode("nxt").text = nextText
-        showBanner()
+        if not m.top.mini then showBanner()
     else
         m.banner.visible = false
+    end if
+end sub
+
+' Full screen, or the small preview window over the programme guide (same video, no reload)
+sub applyMode()
+    if m.top.mini then
+        m.black.visible = false
+        m.video.translation = [1290, 120]
+        m.video.width = 540
+        m.video.height = 304
+        m.video.enableUI = false
+        m.bannerTimer.control = "stop"
+        m.banner.visible = false
+        m.errorBox.visible = false
+    else
+        m.black.visible = true
+        m.video.translation = [0, 0]
+        m.video.width = 1920
+        m.video.height = 1080
+        m.video.enableUI = not m.live
+        if m.live and m.video.content <> invalid then showBanner()
     end if
 end sub
 
@@ -86,8 +109,8 @@ function stopPlayback() as boolean
     return true
 end function
 
+' The scene decides what closing means: back to the guide's preview window, or stop
 sub closePlayer()
-    stopPlayback()
     m.errorBox.visible = false
     m.top.closed = true
 end sub
@@ -103,14 +126,16 @@ sub onState()
         if info <> invalid then detail = detail + "  " + FormatJson(info)
         m.errorDetail.text = detail + "  " + m.url
         m.banner.visible = false
-        m.errorBox.visible = true
+        m.errorBox.visible = not m.top.mini
+        m.top.failed = true
     else if state = "finished" then
         if m.live or m.video.position < 2 then
             ' a live channel never "finishes", and a film does not end at 0:00
             m.errorText.text = "The stream stopped before it started."
             m.errorDetail.text = m.url
             m.banner.visible = false
-            m.errorBox.visible = true
+            m.errorBox.visible = not m.top.mini
+            m.top.failed = true
         else
             closePlayer()
         end if

@@ -7,6 +7,8 @@
         <field id="playRequest" type="assocarray" alwaysNotify="true" />
         <field id="signedOut" type="boolean" value="false" alwaysNotify="true" />
         <field id="authLost" type="boolean" value="false" alwaysNotify="true" />
+        <!-- true while the programme guide is the page on screen (the live preview plays over it) -->
+        <field id="guideVisible" type="boolean" value="false" />
         <function name="takeFocus" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />
