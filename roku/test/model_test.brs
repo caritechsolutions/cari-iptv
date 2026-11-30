@@ -81,6 +81,47 @@ sub main()
     def = NavEntries(ParseJson("{""navigation"":null}"))
     check("built-in nav when none configured", def.Count() = 5 and def[1].pageType = "live_tv" and def[4].pageType = "settings")
 
+    ' ---- time
+    check("IsoToSeconds Z form", IsoToSeconds("2026-11-30T14:00:00Z") = 1796047200)
+    check("IsoToSeconds SQL form", IsoToSeconds("2026-11-30 14:00:00") = 1796047200)
+    check("IsoToSeconds junk", IsoToSeconds("") = 0 and IsoToSeconds(invalid) = 0)
+
+    ' ---- programme guide: gap-free, no overlaps, clipped to the window
+    t0 = 1796047200   ' 14:00
+    gch = ParseJson("[{""id"":1,""name"":""One"",""channel_number"":1,""is_free"":true},{""id"":2,""name"":""Two"",""is_free"":true},{""id"":3,""name"":""Adult"",""is_adult"":1}]")
+    gep = ParseJson("[{""channel_id"":1,""programmes"":[" + "{""title"":""Early"",""start_time"":""2026-11-30T13:00:00Z"",""end_time"":""2026-11-30T14:30:00Z""}," + "{""title"":""Overlap"",""start_time"":""2026-11-30T14:15:00Z"",""end_time"":""2026-11-30T15:00:00Z"",""description"":""d""}," + "{""title"":""AfterGap"",""start_time"":""2026-11-30T16:00:00Z"",""end_time"":""2026-11-30T17:00:00Z""}," + "{""title"":""Past"",""start_time"":""2026-11-30T10:00:00Z"",""end_time"":""2026-11-30T11:00:00Z""}]}]")
+    g = BuildGuide(gch, gep, ctx, t0, t0 + 4 * 3600)
+    check("guide: adult channel hidden, others kept", g.Count() = 2 and g[0].title = "One" and g[0].number = 1)
+    p1 = g[0].programmes
+    ok1 = (p1[0].title = "Early" and p1[0].start = t0 and p1[0].dur = 1800)
+    ok1 = ok1 and (p1[1].title = "Overlap" and p1[1].start = t0 + 1800 and p1[1].dur = 1800 and p1[1].desc = "d")
+    ok1 = ok1 and (p1[2].filler and p1[2].start = t0 + 3600 and p1[2].dur = 3600)
+    ok1 = ok1 and (p1[3].title = "AfterGap" and p1[3].start = t0 + 7200)
+    ok1 = ok1 and (p1[4].filler and p1[4].start = t0 + 10800 and p1[4].dur = 3600 and p1.Count() = 5)
+    check("guide: clip, de-overlap, fill gaps", ok1)
+    contiguous = true
+    for each row in g
+        cur = t0
+        for each pr in row.programmes
+            if pr.start <> cur or pr.dur < 60 then contiguous = false
+            cur = pr.start + pr.dur
+        end for
+        if cur <> t0 + 4 * 3600 then contiguous = false
+    end for
+    check("guide: every row covers the whole window with no gaps", contiguous)
+    check("guide: channel without data gets its own name in 2h blocks", g[1].programmes.Count() = 2 and g[1].programmes[0].title = "Two" and g[1].programmes[0].dur = 7200)
+
+    ' ---- now / next
+    nn = NowNext(ParseJson("{""now_playing"":{""title"":""News"",""end_time"":""2026-11-30 15:00:00""},""next_up"":{""title"":""Sport"",""start_time"":""2026-11-30 15:00:00""}}"))
+    check("now/next lines", Left(nn.now, 12) = "News  (until" and Right(nn.nxt, 5) = "Sport")
+    check("now/next empty", NowNext(ParseJson("{""now_playing"":null}")).now = "")
+
+    ' ---- channel surfing
+    zc = ParseJson("[{""id"":1,""name"":""A"",""stream_url"":""u1"",""is_free"":true},{""id"":2,""name"":""B"",""stream_url"":""u2"",""is_free"":false,""is_restricted"":true},{""id"":3,""name"":""C"",""stream_url"":"""",""is_free"":true},{""id"":4,""name"":""D"",""stream_url"":""u4"",""is_free"":true}]")
+    check("zap up skips locked and streamless", Int2(ZapTarget(zc, 1, 1, { base: base, ent: subB, adult: false }).id) = 4)
+    check("zap wraps", Int2(ZapTarget(zc, 4, 1, { base: base, ent: subB, adult: false }).id) = 1 and Int2(ZapTarget(zc, 1, -1, { base: base, ent: subB, adult: false }).id) = 4)
+    check("zap with nothing else", ZapTarget(ParseJson("[{""id"":1,""name"":""A"",""stream_url"":""""}]"), 1, 1, ctx) = invalid)
+
     print ""
     print m.pass.ToStr() + " passed, " + m.fail.ToStr() + " failed"
 end sub

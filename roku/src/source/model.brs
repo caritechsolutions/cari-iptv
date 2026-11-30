@@ -199,3 +199,98 @@ function NavEntries(config as dynamic) as object
     if not seen.DoesExist("settings") then out.Push({ label: "Settings", pageType: "settings", layoutId: 0 })
     return out
 end function
+
+' ---------- programme guide ----------
+' channels: /channels list, groups: /epg list ([{channel_id, programmes:[…]}]).
+' Returns [{ id, title, image, locked, number, programmes: [{ title, desc, start, dur, filler }] }]
+' Every channel gets a gap-free, non-overlapping schedule from startSec to endSec, so
+' every cell of the grid can be focused and selected.
+function BuildGuide(channels as dynamic, groups as dynamic, ctx as object, startSec as integer, endSec as integer) as object
+    byChannel = {}
+    if IsArr(groups) then
+        for each g in groups
+            if IsAA(g) and IsArr(g.programmes) then byChannel[Str2(g.channel_id)] = g.programmes
+        end for
+    end if
+
+    out = []
+    if not IsArr(channels) then return out
+    for each c in channels
+        it = MakeItem("channel", c, ctx)
+        if it <> invalid then
+            row = { id: it.id, title: it.title, image: it.image, locked: it.locked, number: Int2(c.channel_number), programmes: [] }
+            cursor = startSec
+            list = byChannel[Str2(c.id)]
+            if IsArr(list) then
+                for each p in list
+                    s = IsoToSeconds(p.start_time)
+                    e = IsoToSeconds(p.end_time)
+                    if s > 0 and e > cursor and s < endSec then
+                        if s < cursor then s = cursor
+                        if e > endSec then e = endSec
+                        if e - s >= 60 then
+                            if s > cursor then AddFiller(row.programmes, cursor, s, "No programme information")
+                            title = Str2(p.title)
+                            if title = "" then title = it.title
+                            row.programmes.Push({ title: title, desc: Str2(p.description), start: s, dur: e - s, filler: false })
+                            cursor = e
+                        end if
+                    end if
+                end for
+            end if
+            if cursor < endSec then
+                label = "No programme information"
+                if row.programmes.Count() = 0 then label = it.title
+                AddFiller(row.programmes, cursor, endSec, label)
+            end if
+            out.Push(row)
+        end if
+    end for
+    return out
+end function
+
+' Placeholder cells, cut on the hour and at most two hours long
+sub AddFiller(list as object, fromSec as integer, toSec as integer, label as string)
+    t = fromSec
+    while t < toSec
+        stopAt = (Int(t / 7200) + 1) * 7200
+        if stopAt > toSec then stopAt = toSec
+        if stopAt - t >= 60 then list.Push({ title: label, desc: "", start: t, dur: stopAt - t, filler: true })
+        t = stopAt
+    end while
+end sub
+
+' "Now" and "Next" lines for a channel record from /channels/{id}
+function NowNext(c as dynamic) as object
+    out = { now: "", nxt: "" }
+    if not IsAA(c) then return out
+    if IsAA(c.now_playing) and Str2(c.now_playing.title) <> "" then
+        out.now = Str2(c.now_playing.title)
+        e = IsoToSeconds(c.now_playing.end_time)
+        if e > 0 then out.now = out.now + "  (until " + ClockLabel(e) + ")"
+    end if
+    if IsAA(c.next_up) and Str2(c.next_up.title) <> "" then
+        out.nxt = Str2(c.next_up.title)
+        s = IsoToSeconds(c.next_up.start_time)
+        if s > 0 then out.nxt = ClockLabel(s) + "  " + out.nxt
+    end if
+    return out
+end function
+
+' The next channel the viewer may watch, moving `delta` (+1 / -1) from channel `fromId`
+function ZapTarget(channels as dynamic, fromId as integer, delta as integer, ctx as object) as dynamic
+    if not IsArr(channels) or channels.Count() = 0 then return invalid
+    n = channels.Count()
+    at = -1
+    for i = 0 to n - 1
+        if Int2(channels[i].id) = fromId then at = i
+    end for
+    if at < 0 then at = 0
+    for hop = 1 to n
+        idx = (at + delta * hop) mod n
+        if idx < 0 then idx = idx + n
+        it = MakeItem("channel", channels[idx], ctx)
+        if it <> invalid and not it.locked and it.streamUrl <> "" then return channels[idx]
+    end for
+    return invalid
+end function

@@ -149,3 +149,30 @@ function SessionUser() as object
     if IsAA(u) then return u
     return {}
 end function
+
+' ---------- time ----------
+' "2026-11-30T14:00:00Z" or "2026-11-30 14:00:00" (both UTC) -> seconds since 1970, 0 if unreadable
+function IsoToSeconds(value as dynamic) as integer
+    s = Str2(value)
+    if Len(s) < 19 then return 0
+    s = Left(s, 10) + "T" + Mid(s, 12, 8) + "Z"
+    dt = CreateObject("roDateTime")
+    dt.FromISO8601String(s)
+    return dt.AsSeconds()
+end function
+
+' Seconds since 1970 -> "8:05 PM" in the TV's own time zone
+function ClockLabel(seconds as integer) as string
+    dt = CreateObject("roDateTime")
+    dt.FromSeconds(seconds)
+    dt.ToLocalTime()
+    h = dt.GetHours()
+    mins = dt.GetMinutes()
+    suffix = "AM"
+    if h >= 12 then suffix = "PM"
+    h = h mod 12
+    if h = 0 then h = 12
+    mm = mins.ToStr()
+    if mins < 10 then mm = "0" + mm
+    return h.ToStr() + ":" + mm + " " + suffix
+end function

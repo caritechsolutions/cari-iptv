@@ -73,12 +73,25 @@ function LoadPage(req as object, cfg as object) as object
     return { ok: true, status: 200, data: { rows: rows, note: note }, code: "", message: "" }
 end function
 
-' Stream for one item, fetched fresh at play time
+' Stream for one item, fetched fresh at play time.
+' req = { type: "movie"|"channel", id, zap: +1|-1 (channels: move to the next/previous one), ent }
 function LoadPlayback(req as object, cfg as object) as object
     ctype = Str2(req.type)
+    id = Int2(req.id)
+
+    if ctype = "channel" and Int2(req.zap) <> 0 then
+        ctx = { base: cfg.apiBase, ent: req.ent, adult: false }
+        if IsAA(req.ent) then ctx.adult = Truthy(req.ent.adult_enabled)
+        list = ApiCall({ path: "/channels?limit=1000" }, cfg)
+        if not list.ok then return list
+        target = ZapTarget(list.data, id, Int2(req.zap), ctx)
+        if target = invalid then return { ok: false, status: 404, code: "NOT_FOUND", message: "No other channel is available." }
+        id = Int2(target.id)
+    end if
+
     path = "/movies/"
     if ctype = "channel" then path = "/channels/"
-    r = ApiCall({ path: path + Int2(req.id).ToStr() }, cfg)
+    r = ApiCall({ path: path + id.ToStr() }, cfg)
     if not r.ok then return r
     c = r.data
     if not IsAA(c) then return { ok: false, status: 404, code: "NOT_FOUND", message: "This title is not available." }
@@ -94,11 +107,58 @@ function LoadPlayback(req as object, cfg as object) as object
         if pl.status = 200 then
             codecs = PlaylistCodecs(pl.body)
             if codecs.hevc and not codecs.avc and not CanDecode("hevc") then
-                return { ok: false, status: 415, code: "UNSUPPORTED_CODEC", message: "This is broadcast in HEVC (H.265) video, which this Roku model cannot play. An H.264 version of the stream is needed for this device." }
+                return { ok: false, status: 415, code: "UNSUPPORTED_CODEC", message: title + " is broadcast in HEVC (H.265) video, which this Roku model cannot play. An H.264 version of the stream is needed for this device.", data: { type: ctype, id: id } }
             end if
         end if
     end if
-    return { ok: true, status: 200, code: "", message: "", data: { url: url, title: title, live: (ctype = "channel"), type: ctype, id: Int2(c.id) } }
+
+    data = { url: url, title: title, live: (ctype = "channel"), type: ctype, id: id, number: 0, logo: "", now: "", nxt: "" }
+    if ctype = "channel" then
+        data.number = Int2(c.channel_number)
+        data.logo = AbsUrl(c.logo_url, cfg.apiBase)
+        nn = NowNext(c)
+        data.now = nn.now
+        data.nxt = nn.nxt
+    end if
+    return { ok: true, status: 200, code: "", message: "", data: data }
+end function
+
+' Programme guide. Returns the response plus a ContentNode tree for the TimeGrid
+' (built here, off the render thread, because it can run to thousands of nodes).
+function LoadGuide(req as object, cfg as object) as object
+    ctx = { base: cfg.apiBase, ent: req.ent, adult: false }
+    if IsAA(req.ent) then ctx.adult = Truthy(req.ent.adult_enabled)
+
+    ch = ApiCall({ path: "/channels?limit=1000" }, cfg)
+    if not ch.ok then return ch
+    epg = ApiCall({ path: "/epg?limit=120" }, cfg)
+    if not epg.ok and (epg.code = "UNAUTHORIZED" or epg.code = "NETWORK") then return epg
+
+    ' the grid starts on the half hour before now and covers the next 24 hours
+    now = CreateObject("roDateTime").AsSeconds()
+    startSec = Int((now - 900) / 1800) * 1800
+    endSec = startSec + 24 * 3600
+    guide = BuildGuide(ch.data, epg.data, ctx, startSec, endSec)
+
+    root = CreateObject("roSGNode", "ContentNode")
+    for each row in guide
+        chNode = root.createChild("ContentNode")
+        chNode.id = row.id.ToStr()
+        chNode.title = row.title
+        chNode.update({ hdSmallIconUrl: row.image }, true)
+        chNode.addFields({ locked: row.locked, channelNumber: row.number })
+        for each p in row.programmes
+            pn = chNode.createChild("ContentNode")
+            pn.title = p.title
+            pn.description = p.desc
+            pn.playStart = p.start
+            pn.playDuration = p.dur
+        end for
+    end for
+
+    note = ""
+    if guide.Count() = 0 then note = "No channels to show yet."
+    return { ok: true, status: 200, code: "", message: "", data: { startSec: startSec, count: guide.Count(), note: note }, node: root }
 end function
 
 ' Which video codecs an HLS master playlist offers

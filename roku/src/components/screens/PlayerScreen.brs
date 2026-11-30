@@ -1,11 +1,18 @@
 sub init()
+    m.cfg = AppConfig()
     m.video = m.top.findNode("video")
     m.errorBox = m.top.findNode("errorBox")
     m.errorText = m.top.findNode("errorText")
     m.errorDetail = m.top.findNode("errorDetail")
+    m.banner = m.top.findNode("banner")
+    m.keys = m.top.findNode("keys")
+    m.bannerTimer = m.top.findNode("bannerTimer")
+    m.top.findNode("bannerLine").color = HexColor(m.cfg.primary)
+    m.top.findNode("logoPlate").color = HexColor(m.cfg.surface)
     m.url = ""
     m.live = false
     m.video.observeField("state", "onState")
+    m.bannerTimer.observeField("fire", "hideBanner")
 
     ' HTTPS streams: trust the system certificate bundle
     agent = CreateObject("roHttpAgent")
@@ -25,21 +32,57 @@ sub onContent()
     node.url = c.url
     node.streamFormat = StreamFormat(c.url)
     node.title = c.title
-    if c.live = true then node.live = true
+    if m.live then node.live = true
 
     m.video.control = "stop"
+    ' live TV uses its own banner; films keep Roku's progress bar
+    m.video.enableUI = not m.live
     m.video.content = node
     m.video.control = "play"
+
+    if m.live then
+        name = c.title
+        if c.number <> invalid and c.number > 0 then name = c.number.ToStr() + "   " + name
+        m.top.findNode("channel").text = name
+        m.top.findNode("logo").uri = c.logo
+        nowText = "No programme information"
+        if c.now <> invalid and c.now <> "" then nowText = "Now:   " + c.now
+        m.top.findNode("now").text = nowText
+        nextText = ""
+        if c.nxt <> invalid and c.nxt <> "" then nextText = "Next:  " + c.nxt
+        m.top.findNode("nxt").text = nextText
+        showBanner()
+    else
+        m.banner.visible = false
+    end if
 end sub
 
+sub showBanner()
+    m.banner.visible = true
+    m.bannerTimer.control = "stop"
+    m.bannerTimer.control = "start"
+end sub
+
+sub hideBanner()
+    m.banner.visible = false
+end sub
+
+' Live: the remote goes to our own node so Up/Down/OK reach onKeyEvent below.
+' Films: the video node takes it, so pause / rewind / fast-forward work as usual.
 function takeFocus() as boolean
-    m.video.setFocus(true)
+    if m.live then
+        m.keys.setFocus(true)
+    else
+        m.video.setFocus(true)
+    end if
     return true
 end function
 
 function stopPlayback() as boolean
     m.video.control = "stop"
     m.video.content = invalid
+    m.bannerTimer.control = "stop"
+    m.banner.visible = false
     return true
 end function
 
@@ -59,13 +102,14 @@ sub onState()
         info = m.video.errorInfo
         if info <> invalid then detail = detail + "  " + FormatJson(info)
         m.errorDetail.text = detail + "  " + m.url
+        m.banner.visible = false
         m.errorBox.visible = true
-        m.top.setFocus(true)
     else if state = "finished" then
         if m.live or m.video.position < 2 then
             ' a live channel never "finishes", and a film does not end at 0:00
             m.errorText.text = "The stream stopped before it started."
             m.errorDetail.text = m.url
+            m.banner.visible = false
             m.errorBox.visible = true
         else
             closePlayer()
@@ -78,6 +122,26 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if key = "back" then
         closePlayer()
         return true
+    end if
+    if m.live then
+        if key = "up" or key = "down" then
+            m.top.findNode("now").text = "Changing channel..."
+            m.top.findNode("nxt").text = ""
+            showBanner()
+            if key = "up" then
+                m.top.zap = 1
+            else
+                m.top.zap = -1
+            end if
+            return true
+        else if key = "OK" or key = "options" then
+            if m.banner.visible then
+                hideBanner()
+            else
+                showBanner()
+            end if
+            return true
+        end if
     end if
     return false
 end function

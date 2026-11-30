@@ -7,6 +7,7 @@ sub init()
     m.meta = m.top.findNode("meta")
     m.synopsis = m.top.findNode("synopsis")
     m.rows = m.top.findNode("rows")
+    m.guide = m.top.findNode("guide")
     m.note = m.top.findNode("note")
     m.settings = m.top.findNode("settings")
     m.signOut = m.top.findNode("signOut")
@@ -32,13 +33,15 @@ sub init()
     m.rows.observeField("rowItemFocused", "onItemFocused")
     m.rows.observeField("rowItemSelected", "onItemSelected")
     m.signOut.observeField("buttonSelected", "onSignOut")
+    m.guide.observeField("selected", "onGuideSelected")
     m.backdropTimer.observeField("fire", "applyBackdrop")
 
     m.entries = []       ' navigation entries
     m.navNodes = []      ' { label, bar } per entry
     m.page = -1          ' index of the page on screen
     m.cursor = 0         ' highlighted menu entry
-    m.area = "nav"       ' where focus is: nav | rows | settings
+    m.area = "nav"       ' where focus is: nav | rows | guide | settings
+    m.guideStamp = 0     ' when the guide on screen was loaded
     m.cache = {}         ' page index -> { rows, note, stamp }
     m.loadSeq = 0
     m.pageRows = []
@@ -52,6 +55,7 @@ sub onSetup()
     m.ent = s.ent
     m.entries = s.nav
     m.cache = {}
+    m.guideStamp = 0
     m.page = -1
     m.cursor = 0
     buildNav()
@@ -122,6 +126,7 @@ sub openPage(index as integer)
     e = m.entries[index]
 
     m.rows.visible = false
+    m.guide.visible = false
     m.details.visible = false
     m.settings.visible = false
     m.note.visible = false
@@ -129,6 +134,21 @@ sub openPage(index as integer)
 
     if e.pageType = "settings" then
         m.settings.visible = true
+        return
+    end if
+
+    if e.pageType = "live_tv" then
+        ' the programme guide; reloaded when it is more than ten minutes old
+        if m.guide.content <> invalid and NowSeconds() - m.guideStamp < 600 then
+            m.guide.visible = true
+            if m.wantRows = true then focusBody()
+            m.wantRows = false
+            return
+        end if
+        m.note.text = "Loading the guide..."
+        m.note.visible = true
+        m.loadSeq = m.loadSeq + 1
+        RunApi({ op: "guide", tag: m.loadSeq.ToStr() + ":guide", ent: m.ent }, "onGuide")
         return
     end if
 
@@ -160,6 +180,36 @@ sub onPage(event as object)
     end if
     m.cache[parts[1]] = { rows: res.data.rows, note: res.data.note, stamp: NowSeconds() }
     showRows(res.data.rows, res.data.note)
+end sub
+
+sub onGuide(event as object)
+    res = event.getData()
+    parts = res.tag.Split(":")
+    if parts[0] <> m.loadSeq.ToStr() then return
+    if res.code = "UNAUTHORIZED" then
+        m.top.authLost = true
+        return
+    end if
+    task = event.getRoSGNode()
+    if not res.ok or task.node = invalid or res.data.count = 0 then
+        msg = res.message
+        if res.ok then msg = res.data.note
+        m.note.text = msg + "  Press OK to try again."
+        m.note.visible = true
+        return
+    end if
+    m.note.visible = false
+    m.guide.startSec = res.data.startSec
+    m.guide.content = task.node
+    m.guideStamp = NowSeconds()
+    m.guide.visible = true
+    if m.area = "guide" or m.wantRows = true then focusBody()
+    m.wantRows = false
+end sub
+
+sub onGuideSelected(event as object)
+    it = event.getData()
+    if it <> invalid then m.top.playRequest = it
 end sub
 
 function cardSize(style as string) as object
@@ -276,13 +326,26 @@ end sub
 
 ' ---------- focus ----------
 function takeFocus() as boolean
-    if m.area = "settings" and m.settings.visible then
+    if not focusBody() then focusNav()
+    return true
+end function
+
+' Put the remote on whatever the page shows; false if it shows nothing focusable
+function focusBody() as boolean
+    if m.settings.visible then
+        m.area = "settings"
+        m.rows.drawFocusFeedback = false
         m.signOut.setFocus(true)
+    else if m.guide.visible then
+        m.area = "guide"
+        m.guide.callFunc("takeFocus")
     else if m.rows.visible then
         focusRows()
+        return true
     else
-        focusNav()
+        return false
     end if
+    paintNav()
     return true
 end function
 
@@ -314,16 +377,12 @@ function onKeyEvent(key as string, press as boolean) as boolean
             if target >= 0 and target < m.entries.Count() then openPage(target)
             return true
         else if key = "down" or key = "OK" then
-            if m.settings.visible then
-                m.area = "settings"
-                m.rows.drawFocusFeedback = false
-                m.signOut.setFocus(true)
-                paintNav()
-            else if m.rows.visible then
-                focusRows()
+            if focusBody() then
+                return true
             else if key = "OK" then
                 ' retry a page that failed to load, or enter it when it arrives
                 m.cache.Delete(m.page.ToStr())
+                m.guideStamp = 0
                 m.wantRows = true
                 openPage(m.page)
             end if
@@ -332,7 +391,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return false   ' Back on the menu leaves the app
     end if
 
-    ' from the rows or settings: Up at the top, or Back, returns to the menu
+    ' from the rows, guide or settings: Up at the top, or Back, returns to the menu
     if key = "up" or key = "back" then
         focusNav()
         return true

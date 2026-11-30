@@ -18,6 +18,9 @@ sub init()
     m.home.observeField("signedOut", "onSignedOut")
     m.home.observeField("authLost", "onSignedOut")
     m.player.observeField("closed", "onPlayerClosed")
+    m.player.observeField("zap", "onZap")
+    m.zapDelta = 0
+    m.zapTries = 0
 
     if HasSession() then
         bootstrap()
@@ -92,18 +95,36 @@ sub onPlayRequest(event as object)
     if item.type <> "channel" and item.type <> "movie" then return
     if m.playPending = true then return
     m.playPending = true
-    RunApi({ op: "playback", tag: "playback", type: item.type, id: item.id }, "onPlayback")
+    m.zapDelta = 0
+    RunApi({ op: "playback", tag: "playback", type: item.type, id: item.id, ent: m.ent }, "onPlayback")
+end sub
+
+' Live TV: next / previous channel from inside the player
+sub onZap(event as object)
+    delta = event.getData()
+    cur = m.player.content
+    if delta = 0 or cur = invalid or m.playPending = true or m.screen <> "player" then return
+    m.playPending = true
+    m.zapDelta = delta
+    m.zapTries = 0
+    RunApi({ op: "playback", tag: "zap", type: "channel", id: cur.id, zap: delta, ent: m.ent }, "onPlayback")
 end sub
 
 sub onPlayback(event as object)
     m.playPending = false
     res = event.getData()
     if res.ok then
+        if m.zapDelta <> 0 and m.screen <> "player" then return   ' viewer left while the channel was changing
         showOnly("player")
         m.player.content = res.data
         m.player.callFunc("takeFocus")
     else if res.code = "UNAUTHORIZED" then
         showLink()
+    else if res.code = "UNSUPPORTED_CODEC" and m.zapDelta <> 0 and m.zapTries < 40 and res.data <> invalid then
+        ' channel surfing skips channels this model cannot decode
+        m.zapTries = m.zapTries + 1
+        m.playPending = true
+        RunApi({ op: "playback", tag: "zap", type: "channel", id: res.data.id, zap: m.zapDelta, ent: m.ent }, "onPlayback")
     else
         message("Cannot play this right now", res.message)
     end if

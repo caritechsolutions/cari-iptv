@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <component name="PlayerScreen" extends="Group">
     <interface>
-        <!-- { url, title, live, type, id } -->
+        <!-- { url, title, live, type, id, number, logo, now, nxt } -->
         <field id="content" type="assocarray" onChange="onContent" alwaysNotify="true" />
         <field id="closed" type="boolean" value="false" alwaysNotify="true" />
+        <!-- live TV: +1 / -1 when the viewer asks for the next / previous channel -->
+        <field id="zap" type="integer" value="0" alwaysNotify="true" />
         <function name="takeFocus" />
         <function name="stopPlayback" />
     </interface>
@@ -12,6 +14,28 @@
     <children>
         <Rectangle width="1920" height="1080" color="0x000000FF" />
         <Video id="video" width="1920" height="1080" enableUI="true" />
+
+        <!-- live TV banner: also the node that holds the remote during live playback -->
+        <Group id="banner" visible="false">
+            <Rectangle width="1920" height="270" translation="[0, 810]" color="0x000000D9" />
+            <Rectangle id="bannerLine" width="1920" height="4" translation="[0, 810]" />
+            <Rectangle id="logoPlate" width="220" height="124" translation="[90, 850]" />
+            <Poster id="logo" width="188" height="96" translation="[106, 864]" loadDisplayMode="scaleToFit" />
+            <Label id="channel" translation="[350, 842]" width="1100" maxLines="1">
+                <Font role="font" uri="font:BoldSystemFontFile" size="46" />
+            </Label>
+            <Label id="now" translation="[350, 912]" width="1450" maxLines="1" color="0xFFFFFFE6">
+                <Font role="font" uri="font:SystemFontFile" size="30" />
+            </Label>
+            <Label id="nxt" translation="[350, 960]" width="1450" maxLines="1" color="0xFFFFFF99">
+                <Font role="font" uri="font:SystemFontFile" size="28" />
+            </Label>
+            <Label id="hint" text="Up / Down: change channel      OK: info      Back: exit" translation="[90, 1016]" width="1740" horizAlign="right" color="0xFFFFFF66">
+                <Font role="font" uri="font:SystemFontFile" size="22" />
+            </Label>
+        </Group>
+        <Group id="keys" />
+
         <Group id="errorBox" visible="false">
             <Rectangle width="1920" height="1080" color="0x000000E6" />
             <Label text="This video cannot be played right now" width="1920" horizAlign="center" translation="[0, 420]" font="font:LargeBoldSystemFont" />
@@ -19,5 +43,7 @@
             <Label id="errorDetail" width="1600" wrap="true" maxLines="4" horizAlign="center" translation="[160, 640]" color="0xFFFFFF66" font="font:SmallestSystemFont" />
             <Label text="Press Back to return" width="1920" horizAlign="center" translation="[0, 860]" color="0xFFFFFF80" font="font:SmallSystemFont" />
         </Group>
+
+        <Timer id="bannerTimer" repeat="false" duration="7" />
     </children>
 </component>

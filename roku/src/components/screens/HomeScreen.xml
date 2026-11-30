@@ -32,6 +32,7 @@
         </Group>
 
         <RowList id="rows" translation="[90, 470]" visible="false" />
+        <GuideView id="guide" visible="false" />
 
         <Label id="note" width="1920" horizAlign="center" translation="[0, 520]" color="0xFFFFFF99" visible="false">
             <Font role="font" uri="font:SystemFontFile" size="34" />
