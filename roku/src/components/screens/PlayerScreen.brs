@@ -2,6 +2,8 @@ sub init()
     m.video = m.top.findNode("video")
     m.errorBox = m.top.findNode("errorBox")
     m.errorText = m.top.findNode("errorText")
+    m.errorDetail = m.top.findNode("errorDetail")
+    m.url = ""
     m.video.observeField("state", "onState")
 
     ' HTTPS streams: trust the system certificate bundle
@@ -15,6 +17,7 @@ sub onContent()
     c = m.top.content
     if c = invalid or c.url = invalid or c.url = "" then return
     m.errorBox.visible = false
+    m.url = c.url
 
     node = CreateObject("roSGNode", "ContentNode")
     node.url = c.url
@@ -48,6 +51,12 @@ sub onState()
     state = m.video.state
     if state = "error" then
         m.errorText.text = m.video.errorMsg + " (code " + m.video.errorCode.ToStr() + ")"
+        ' technical detail for support: what the player reported, and for which address
+        detail = ""
+        if m.video.errorStr <> invalid then detail = m.video.errorStr
+        info = m.video.errorInfo
+        if info <> invalid then detail = detail + "  " + FormatJson(info)
+        m.errorDetail.text = detail + "  " + m.url
         m.errorBox.visible = true
         m.top.setFocus(true)
     else if state = "finished" then

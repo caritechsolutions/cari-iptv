@@ -16,7 +16,8 @@
             <Rectangle width="1920" height="1080" color="0x000000E6" />
             <Label text="This video cannot be played right now" width="1920" horizAlign="center" translation="[0, 420]" font="font:LargeBoldSystemFont" />
             <Label id="errorText" width="1400" wrap="true" maxLines="3" horizAlign="center" translation="[260, 500]" color="0xFFFFFFB3" font="font:MediumSystemFont" />
-            <Label text="Press Back to return" width="1920" horizAlign="center" translation="[0, 680]" color="0xFFFFFF80" font="font:SmallSystemFont" />
+            <Label id="errorDetail" width="1600" wrap="true" maxLines="4" horizAlign="center" translation="[160, 640]" color="0xFFFFFF66" font="font:SmallestSystemFont" />
+            <Label text="Press Back to return" width="1920" horizAlign="center" translation="[0, 860]" color="0xFFFFFF80" font="font:SmallSystemFont" />
         </Group>
     </children>
 </component>

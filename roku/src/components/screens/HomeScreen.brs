@@ -282,15 +282,19 @@ function takeFocus() as boolean
     return true
 end function
 
+' The menu takes focus on its own node (a sibling of the row list). Focusing this
+' screen itself would leave the remote with the row list, which is its descendant.
 sub focusNav()
     m.area = "nav"
     m.cursor = m.page
-    m.top.setFocus(true)
+    m.rows.drawFocusFeedback = false
+    m.nav.setFocus(true)
     paintNav()
 end sub
 
 sub focusRows()
     m.area = "rows"
+    m.rows.drawFocusFeedback = true
     m.rows.setFocus(true)
     paintNav()
 end sub
@@ -308,6 +312,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         else if key = "down" or key = "OK" then
             if m.settings.visible then
                 m.area = "settings"
+                m.rows.drawFocusFeedback = false
                 m.signOut.setFocus(true)
                 paintNav()
             else if m.rows.visible then
