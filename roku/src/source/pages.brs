@@ -86,5 +86,33 @@ function LoadPlayback(req as object, cfg as object) as object
     if url = "" then return { ok: false, status: 404, code: "NO_STREAM", message: "This title has no video yet." }
     title = Str2(c.title)
     if ctype = "channel" then title = Str2(c.name)
+
+    ' Look at the HLS master playlist first: a stream this model cannot decode would
+    ' otherwise just fail silently in the player.
+    if StreamFormat(url) = "hls" then
+        pl = HttpSend("GET", url, "", {}, 8000)
+        if pl.status = 200 then
+            codecs = PlaylistCodecs(pl.body)
+            if codecs.hevc and not codecs.avc and not CanDecode("hevc") then
+                return { ok: false, status: 415, code: "UNSUPPORTED_CODEC", message: "This is broadcast in HEVC (H.265) video, which this Roku model cannot play. An H.264 version of the stream is needed for this device." }
+            end if
+        end if
+    end if
     return { ok: true, status: 200, code: "", message: "", data: { url: url, title: title, live: (ctype = "channel"), type: ctype, id: Int2(c.id) } }
+end function
+
+' Which video codecs an HLS master playlist offers
+function PlaylistCodecs(body as string) as object
+    text = LCase(body)
+    return {
+        hevc: (Instr(1, text, "hvc1") > 0 or Instr(1, text, "hev1") > 0)
+        avc: (Instr(1, text, "avc1") > 0 or Instr(1, text, "avc3") > 0)
+    }
+end function
+
+function CanDecode(codec as string) as boolean
+    di = CreateObject("roDeviceInfo")
+    res = di.CanDecodeVideo({ Codec: codec })
+    if res = invalid then return true   ' unknown: let the player try
+    return res.Result = true
 end function

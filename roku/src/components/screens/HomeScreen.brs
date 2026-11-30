@@ -63,7 +63,11 @@ sub onSetup()
         if email = "" and s.user.username <> invalid then email = s.user.username
     end if
     m.top.findNode("account").text = "Signed in as " + email
-    m.top.findNode("about").text = m.cfg.appName + " for Roku, version " + m.cfg.version
+    di = CreateObject("roDeviceInfo")
+    hevc = di.CanDecodeVideo({ Codec: "hevc" })
+    hevcText = "no"
+    if hevc <> invalid and hevc.Result = true then hevcText = "yes"
+    m.top.findNode("about").text = m.cfg.appName + " for Roku, version " + m.cfg.version + "  ·  " + di.GetModelDisplayName() + " (" + di.GetModel() + ")  ·  HEVC video: " + hevcText
 
     openPage(0)
 end sub

@@ -4,6 +4,7 @@ sub init()
     m.errorText = m.top.findNode("errorText")
     m.errorDetail = m.top.findNode("errorDetail")
     m.url = ""
+    m.live = false
     m.video.observeField("state", "onState")
 
     ' HTTPS streams: trust the system certificate bundle
@@ -18,6 +19,7 @@ sub onContent()
     if c = invalid or c.url = invalid or c.url = "" then return
     m.errorBox.visible = false
     m.url = c.url
+    m.live = (c.live = true)
 
     node = CreateObject("roSGNode", "ContentNode")
     node.url = c.url
@@ -60,7 +62,14 @@ sub onState()
         m.errorBox.visible = true
         m.top.setFocus(true)
     else if state = "finished" then
-        closePlayer()
+        if m.live or m.video.position < 2 then
+            ' a live channel never "finishes", and a film does not end at 0:00
+            m.errorText.text = "The stream stopped before it started."
+            m.errorDetail.text = m.url
+            m.errorBox.visible = true
+        else
+            closePlayer()
+        end if
     end if
 end sub
 
