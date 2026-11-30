@@ -34,14 +34,19 @@ function LoadPage(req as object, cfg as object) as object
     end if
     if layoutRes <> invalid then
         if layoutRes.code = "UNAUTHORIZED" or layoutRes.code = "NETWORK" then return layoutRes
-        if layoutRes.ok then rows = RowsFromLayout(layoutRes.data, ctx)
+        if layoutRes.ok then
+            rows = RowsFromLayout(layoutRes.data, ctx)
+            InsertContinueWatching(rows, layoutRes.data, ctx, cfg)
+        end if
     end if
 
     ' 2. otherwise the built-in screen for that page type
     if rows.Count() = 0 then
         if pageType = "home" then
-            r = ApiCall({ path: "/channels?limit=40" }, cfg)
+            r = ApiCall({ path: "/auth/continue-watching" }, cfg)
             if not r.ok and (r.code = "UNAUTHORIZED" or r.code = "NETWORK") then return r
+            AddRow(rows, "Continue Watching", "backdrop", ContinueItems(r.data, ctx))
+            r = ApiCall({ path: "/channels?limit=40" }, cfg)
             AddRow(rows, "Live TV", "channel", ItemsFromList("channel", r.data, ctx))
             r = ApiCall({ path: "/movies?sort=latest&limit=30" }, cfg)
             AddRow(rows, "New Movies", "poster", ItemsFromList("movie", r.data, ctx))
@@ -65,16 +70,58 @@ function LoadPage(req as object, cfg as object) as object
             AddRow(rows, "Top Rated", "poster", ItemsFromList(kind, r.data, ctx))
             r = ApiCall({ path: "/" + pageType + "?sort=title&limit=200" }, cfg)
             AddRow(rows, "A to Z", "poster", ItemsFromList(kind, r.data, ctx))
+        else if pageType = "watchlist" then
+            w = ApiCall({ path: "/auth/watchlist" }, cfg)
+            if not w.ok then return w
+            mv = ApiCall({ path: "/movies?sort=title&limit=200" }, cfg)
+            sr = ApiCall({ path: "/series?sort=title&limit=200" }, cfg)
+            items = WatchlistItems(w.data, mv.data, sr.data, ctx)
+            AddRow(rows, "My List", "poster", items)
+            r = ApiCall({ path: "/auth/continue-watching" }, cfg)
+            AddRow(rows, "Continue Watching", "backdrop", ContinueItems(r.data, ctx))
+            if items.Count() = 0 then note = "Your list is empty. Open a movie or show and choose Add to My List."
+            if items.Count() = 0 and rows.Count() > 0 then note = ""
         else
-            note = "This page is coming in the next build."
+            note = "This page is coming in a later build."
         end if
     end if
     if rows.Count() = 0 and note = "" then note = "Nothing to show here yet."
     return { ok: true, status: 200, data: { rows: rows, note: note }, code: "", message: "" }
 end function
 
+' A "Continue Watching" section in a layout is filled per viewer, in the section's place
+sub InsertContinueWatching(rows as object, layout as dynamic, ctx as object, cfg as object)
+    if not IsAA(layout) or not IsArr(layout.sections) then return
+    position = 0      ' rows drawn before the section
+    found = false
+    title = "Continue Watching"
+    for each s in layout.sections
+        stype = Str2(s.section_type)
+        if stype = "continue_watching" then
+            found = true
+            if Str2(s.title) <> "" then title = Str2(s.title)
+            exit for
+        end if
+        if IsArr(s.items) and s.items.Count() > 0 and (stype = "hero_slideshow" or stype = "content_row" or stype = "channel_row" or stype = "channel_grid" or stype = "spotlight") then position = position + 1
+    end for
+    if not found then return
+    r = ApiCall({ path: "/auth/continue-watching" }, cfg)
+    items = ContinueItems(r.data, ctx)
+    if items.Count() = 0 then return
+    if position > rows.Count() then position = rows.Count()
+    ' insert at `position`
+    tail = []
+    while rows.Count() > position
+        tail.Unshift(rows.Pop())
+    end while
+    rows.Push({ title: title, style: "backdrop", items: items })
+    for each t in tail
+        rows.Push(t)
+    end for
+end sub
+
 ' Stream for one item, fetched fresh at play time.
-' req = { type: "movie"|"channel", id, zap: +1|-1 (channels: move to the next/previous one), ent }
+' req = { type: "movie"|"episode"|"channel", id, startAt (seconds), zap: +1|-1 (channels), ent }
 function LoadPlayback(req as object, cfg as object) as object
     ctype = Str2(req.type)
     id = Int2(req.id)
@@ -91,6 +138,7 @@ function LoadPlayback(req as object, cfg as object) as object
 
     path = "/movies/"
     if ctype = "channel" then path = "/channels/"
+    if ctype = "episode" then path = "/episodes/"
     r = ApiCall({ path: path + id.ToStr() }, cfg)
     if not r.ok then return r
     c = r.data
@@ -99,6 +147,11 @@ function LoadPlayback(req as object, cfg as object) as object
     if url = "" then return { ok: false, status: 404, code: "NO_STREAM", message: "This title has no video yet." }
     title = Str2(c.title)
     if ctype = "channel" then title = Str2(c.name)
+    if ctype = "episode" then
+        epTitle = title
+        title = Str2(c.series_title) + "  -  S" + Str2(c.season_number) + " E" + Str2(c.episode_number)
+        if epTitle <> "" then title = title + "  " + epTitle
+    end if
 
     ' Look at the HLS master playlist first: a stream this model cannot decode would
     ' otherwise just fail silently in the player.
@@ -112,15 +165,88 @@ function LoadPlayback(req as object, cfg as object) as object
         end if
     end if
 
-    data = { url: url, title: title, live: (ctype = "channel"), type: ctype, id: id, number: 0, logo: "", now: "", nxt: "" }
+    data = { url: url, title: title, live: (ctype = "channel"), type: ctype, id: id, number: 0, logo: "", now: "", nxt: "",
+             startAt: Int2(req.startAt), nextEpisodeId: 0, nextTitle: "", seriesId: 0 }
     if ctype = "channel" then
         data.number = Int2(c.channel_number)
         data.logo = AbsUrl(c.logo_url, cfg.apiBase)
         nn = NowNext(c)
         data.now = nn.now
         data.nxt = nn.nxt
+    else if ctype = "episode" then
+        data.seriesId = Int2(c.series_id)
+        if IsAA(c.next_episode) and Str2(c.next_episode.stream_url) <> "" then
+            data.nextEpisodeId = Int2(c.next_episode.id)
+            data.nextTitle = Str2(c.next_episode.title)
+        end if
     end if
     return { ok: true, status: 200, code: "", message: "", data: data }
+end function
+
+' Everything the details screen shows for a movie or a show
+function LoadDetails(req as object, cfg as object) as object
+    ctx = { base: cfg.apiBase, ent: req.ent, adult: true }
+    ctype = Str2(req.type)
+    id = Int2(req.id)
+    path = "/movies/"
+    if ctype = "series" then path = "/series/"
+    r = ApiCall({ path: path + id.ToStr() }, cfg)
+    if not r.ok then return r
+    if not IsAA(r.data) then return { ok: false, status: 404, code: "NOT_FOUND", message: "This title is not available." }
+
+    w = ApiCall({ path: "/auth/watchlist" }, cfg)
+    inList = InWatchlist(w.data, ctype, id)
+
+    d = invalid
+    if ctype = "movie" then
+        pr = ApiCall({ path: "/auth/watch-progress?content_type=movie&content_id=" + id.ToStr() }, cfg)
+        d = MovieDetails(r.data, pr.data, inList, ctx)
+    else
+        ' progress of every episode (the endpoint takes 100 ids at a time)
+        ids = []
+        if IsArr(r.data.seasons) then
+            for each sn in r.data.seasons
+                if IsArr(sn.episodes) then
+                    for each e in sn.episodes
+                        ids.Push(Str2(e.id))
+                    end for
+                end if
+            end for
+        end if
+        progMap = {}
+        while ids.Count() > 0
+            chunk = []
+            while chunk.Count() < 100 and ids.Count() > 0
+                chunk.Push(ids.Shift())
+            end while
+            pr = ApiCall({ path: "/auth/watch-progress/batch?content_type=episode&ids=" + chunk.Join(",") }, cfg)
+            if IsAA(pr.data) then progMap.Append(pr.data)
+        end while
+        ' the episode to pick up from, if the viewer is part-way through the show
+        resumeId = 0
+        cw = ApiCall({ path: "/auth/continue-watching?type=series" }, cfg)
+        if IsArr(cw.data) then
+            for each x in cw.data
+                if Int2(x.id) = id then resumeId = Int2(x.resume_episode_id)
+            end for
+        end if
+        d = SeriesDetails(r.data, progMap, resumeId, inList, ctx)
+    end if
+    if d = invalid then return { ok: false, status: 404, code: "NOT_FOUND", message: "This title is not available." }
+    return { ok: true, status: 200, code: "", message: "", data: d }
+end function
+
+function LoadSearch(req as object, cfg as object) as object
+    ctx = { base: cfg.apiBase, ent: req.ent, adult: false }
+    if IsAA(req.ent) then ctx.adult = Truthy(req.ent.adult_enabled)
+    q = Str2(req.query)
+    xfer = CreateObject("roUrlTransfer")
+    r = ApiCall({ path: "/search?limit=30&q=" + xfer.Escape(q) }, cfg)
+    if not r.ok then return r
+    rows = SearchRows(r.data, ctx)
+    note = ""
+    if rows.Count() = 0 then note = "Nothing found for " + Chr(34) + q + Chr(34) + "."
+    return { ok: true, status: 200, code: "", message: "", data: { rows: rows, note: note, query: q } }
 end function
 
 ' Programme guide: every channel with a gap-free schedule from three hours ago (on the

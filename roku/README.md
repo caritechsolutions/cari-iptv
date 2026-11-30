@@ -50,8 +50,22 @@ cd roku/build/coopcable && cp -r ../../test . && npx brs source/utils.brs source
 
 ## Status
 
-Stage 1 (this build): sign-in with a code, menu from the admin panel, home and
-page rows from TV layouts (hero, content rows, channel rows, spotlight) with
-built-in rows when no layout is published, live and movie playback, lock badge,
-sign out. Next: live guide (EPG), series/episodes and details, resume and My
-List, search, adverts, parental PIN, deep links, certification pass.
+Working on a Roku TV (0.3.0): sign-in with a code; menu from the admin panel; home and
+page rows from TV layouts with built-in rows as fallback; programme guide drawn by the
+app with a live preview window; live banner with now/next and channel up/down; movie and
+show detail pages with seasons and episodes; resume and progress saved to the server;
+next episode plays automatically; Continue Watching; My List; search; sign out.
+
+Next: adverts from the ad server, parental PIN / adult content, deep links, and the Roku
+certification pass.
+
+## Things worth knowing
+
+- **Whole-number arithmetic for time.** BrightScript's `/` is single-precision float
+  division and cannot hold a present-day timestamp exactly. Use `\` and `mod`.
+- **HEVC.** HD (non-4K) Roku models generally cannot decode HEVC. Playback checks the
+  HLS master playlist and says so instead of failing silently; live channels need an
+  H.264 rendition for those devices.
+- **Focus.** `setFocus(true)` on an ancestor of the focused node does not take the remote
+  away from it; each screen focuses a dedicated child node (`keys`, `nav`) instead.
+- **Reserved names** that bit us as identifiers: `run`, `stop`, `pos`, `mid`, `step`.

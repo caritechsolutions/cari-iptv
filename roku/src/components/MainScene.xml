@@ -6,6 +6,7 @@
     <children>
         <Rectangle id="bg" width="1920" height="1080" />
         <HomeScreen id="home" visible="false" />
+        <DetailsScreen id="details" visible="false" />
         <LinkScreen id="link" visible="false" />
         <PlayerScreen id="player" visible="false" />
 

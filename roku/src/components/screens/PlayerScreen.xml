@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <component name="PlayerScreen" extends="Group">
     <interface>
-        <!-- { url, title, live, type, id, number, logo, now, nxt } -->
+        <!-- { url, title, live, type, id, number, logo, now, nxt, startAt, nextEpisodeId, nextTitle } -->
         <field id="content" type="assocarray" onChange="onContent" alwaysNotify="true" />
         <field id="closed" type="boolean" value="false" alwaysNotify="true" />
         <!-- live TV: +1 / -1 when the viewer asks for the next / previous channel -->
@@ -10,6 +10,10 @@
         <field id="mini" type="boolean" value="false" onChange="applyMode" />
         <!-- set when the stream could not be played -->
         <field id="failed" type="boolean" value="false" alwaysNotify="true" />
+        <!-- films and episodes: { type, id, position, duration } every few seconds and when playback ends -->
+        <field id="progress" type="assocarray" alwaysNotify="true" />
+        <!-- an episode finished and another follows: its id -->
+        <field id="playNext" type="integer" value="0" alwaysNotify="true" />
         <function name="takeFocus" />
         <function name="stopPlayback" />
     </interface>
@@ -49,5 +53,6 @@
         </Group>
 
         <Timer id="bannerTimer" repeat="false" duration="7" />
+        <Timer id="progressTimer" repeat="true" duration="15" />
     </children>
 </component>

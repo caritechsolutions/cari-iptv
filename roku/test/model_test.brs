@@ -77,9 +77,9 @@ sub main()
 
     ' ---- navigation
     nav = NavEntries(ParseJson("{""navigation"":{""items"":[{""label"":""Home"",""target"":""page"",""page_type"":""home"",""layout_id"":""12""},{""label"":""Films"",""target"":""page"",""page_type"":""movies"",""layout_id"":null},{""label"":""Site"",""target"":""url"",""url"":""https://x""},{""label"":""Player"",""target"":""page"",""page_type"":""player""}]}}"))
-    check("nav from admin + settings appended", nav.Count() = 3 and nav[0].layoutId = 12 and nav[1].label = "Films" and nav[1].layoutId = 0 and nav[2].pageType = "settings")
+    check("nav from admin + extras appended", nav.Count() = 5 and nav[0].layoutId = 12 and nav[1].label = "Films" and nav[1].layoutId = 0 and nav[4].pageType = "settings")
     def = NavEntries(ParseJson("{""navigation"":null}"))
-    check("built-in nav when none configured", def.Count() = 5 and def[1].pageType = "live_tv" and def[4].pageType = "settings")
+    check("built-in nav when none configured", def[1].pageType = "live_tv")
 
     ' ---- time
     check("IsoToSeconds Z form", IsoToSeconds("2026-11-30T14:00:00Z") = 1796047200)
@@ -132,6 +132,43 @@ sub main()
     check("zap up skips locked and streamless", Int2(ZapTarget(zc, 1, 1, { base: base, ent: subB, adult: false }).id) = 4)
     check("zap wraps", Int2(ZapTarget(zc, 4, 1, { base: base, ent: subB, adult: false }).id) = 1 and Int2(ZapTarget(zc, 1, -1, { base: base, ent: subB, adult: false }).id) = 4)
     check("zap with nothing else", ZapTarget(ParseJson("[{""id"":1,""name"":""A"",""stream_url"":""""}]"), 1, 1, ctx) = invalid)
+
+    ' ---- watching
+    check("ClockTime", ClockTime(75) = "1:15" and ClockTime(3725) = "1:02:05" and ClockTime(5) = "0:05")
+    check("ProgressPermille", ProgressPermille(300, 1200, false) = 250 and ProgressPermille("300", "1200", 0) = 250 and ProgressPermille(300, 1200, 1) = 0 and ProgressPermille(0, 1200, false) = 0 and ProgressPermille(10, 0, false) = 0)
+    cwl = ParseJson("[{""content_type"":""movie"",""content_id"":3,""progress_seconds"":600,""duration_seconds"":6000,""id"":3,""title"":""Heat"",""poster_url"":""/p.webp"",""backdrop_url"":""/b.webp"",""is_free"":true}," + "{""content_type"":""series"",""id"":9,""title"":""Black Sails"",""poster_url"":""/p9.webp"",""backdrop_url"":"""",""progress_seconds"":100,""duration_seconds"":3000,""resume_episode_id"":77,""resume_season_number"":2,""resume_episode_number"":4,""is_free"":true}," + "{""content_type"":""movie"",""title"":""Unknown Movie""}]")
+    cw = ContinueItems(cwl, ctx)
+    check("continue watching: movie card", cw[0].type = "movie" and cw[0].progress = 100 and cw[0].image = "https://tv.example/b.webp" and cw[0].subtitle = "90 min left")
+    check("continue watching: show resumes at its episode", cw[1].type = "series" and cw[1].resumeEpisodeId = 77 and cw[1].subtitle = "S2 E4  ·  48 min left" and cw[1].image = "https://tv.example/p9.webp")
+    check("continue watching: titles that no longer exist are left out", cw.Count() = 2)
+
+    wl = ParseJson("[{""content_type"":""series"",""content_id"":9},{""content_type"":""movie"",""content_id"":""3""},{""content_type"":""movie"",""content_id"":404}]")
+    mvl = ParseJson("[{""id"":3,""title"":""Heat"",""is_free"":true},{""id"":5,""title"":""Other"",""is_free"":true}]")
+    srl = ParseJson("[{""id"":9,""title"":""Black Sails"",""is_free"":true}]")
+    wi = WatchlistItems(wl, mvl, srl, ctx)
+    check("my list: matched in list order, missing skipped", wi.Count() = 2 and wi[0].title = "Black Sails" and wi[1].title = "Heat")
+    check("InWatchlist", InWatchlist(wl, "movie", 3) and not InWatchlist(wl, "series", 3) and not InWatchlist(invalid, "movie", 3))
+
+    srch = SearchRows(ParseJson("[{""id"":12,""title"":""BET"",""image_url"":""/l.webp"",""content_type"":""channel"",""is_free"":1},{""id"":3,""title"":""Heat"",""image_url"":""/p.webp"",""content_type"":""movie"",""year"":1995,""is_free"":true},{""id"":9,""title"":""Black Sails"",""image_url"":""/p9.webp"",""content_type"":""series"",""is_free"":true}]"), ctx)
+    check("search rows by kind", srch.Count() = 3 and srch[0].title = "Movies" and srch[0].items[0].image = "https://tv.example/p.webp" and srch[2].style = "channel" and srch[2].items[0].title = "BET")
+    check("search empty", SearchRows(ParseJson("[]"), ctx).Count() = 0)
+
+    cl = CastLines(ParseJson("[{""name"":""Al Pacino"",""role"":""actor""},{""name"":""Michael Mann"",""role"":""director""},{""name"":""Robert De Niro""}]"))
+    check("cast lines", cl.starring = "Al Pacino, Robert De Niro" and cl.director = "Michael Mann")
+
+    mrec = ParseJson("{""id"":3,""title"":""Heat"",""year"":1995,""stream_url"":""/c/3/master.m3u8"",""synopsis"":""A heist."",""is_free"":true,""cast"":[{""name"":""Al Pacino"",""role"":""actor""}]}")
+    md = MovieDetails(mrec, ParseJson("{""progress_seconds"":900,""duration_seconds"":6000,""completed"":0}"), true, ctx)
+    check("movie details with resume", md.resumeAt = 900 and md.inList and md.hasStream and md.starring = "Al Pacino" and md.playLabel = "Play")
+    check("movie details: finished or barely started does not resume", MovieDetails(mrec, ParseJson("{""progress_seconds"":900,""duration_seconds"":6000,""completed"":1}"), false, ctx).resumeAt = 0 and MovieDetails(mrec, ParseJson("{""progress_seconds"":12,""duration_seconds"":6000,""completed"":0}"), false, ctx).resumeAt = 0 and MovieDetails(mrec, invalid, false, ctx).resumeAt = 0)
+
+    srec = ParseJson("{""id"":9,""title"":""Black Sails"",""backdrop_url"":""/b9.webp"",""is_free"":true,""seasons"":[" + "{""season_number"":1,""name"":"""",""episodes"":[{""id"":70,""episode_number"":1,""title"":""I."",""stream_url"":""/e/70.m3u8"",""still_url"":""/s70.webp""},{""id"":71,""episode_number"":2,""title"":""II."",""stream_url"":"""" }]}," + "{""season_number"":2,""name"":""Season Two"",""episodes"":[{""id"":77,""episode_number"":4,""title"":""XII."",""stream_url"":""/e/77.m3u8"",""still_url"":null}]}," + "{""season_number"":3,""episodes"":[]}]}")
+    sd = SeriesDetails(srec, ParseJson("{""70"":{""progress_seconds"":3000,""duration_seconds"":3000,""completed"":1},""77"":{""progress_seconds"":600,""duration_seconds"":3000,""completed"":0}}"), 77, false, ctx)
+    check("series details: only playable episodes and non-empty seasons", sd.seasons.Count() = 2 and sd.seasons[0].title = "Season 1" and sd.seasons[0].episodes.Count() = 1 and sd.seasons[1].title = "Season Two")
+    check("series details: progress and images", sd.seasons[0].episodes[0].progress = 1000 and sd.seasons[1].episodes[0].progress = 200 and sd.seasons[1].episodes[0].resumeAt = 600 and sd.seasons[1].episodes[0].image = "https://tv.example/b9.webp" and sd.seasons[0].episodes[0].title = "1. I.")
+    check("series details: resumes where the viewer stopped", sd.playEpisodeId = 77 and sd.playLabel = "Resume S2 E4" and sd.resumeAt = 600 and sd.hasStream)
+    sd0 = SeriesDetails(srec, invalid, 0, false, ctx)
+    check("series details: fresh show starts at the first episode", sd0.playEpisodeId = 70 and sd0.playLabel = "Play S1 E1" and sd0.resumeAt = 0)
+    check("nav adds My List and Search when missing", def.Count() = 7 and def[4].pageType = "watchlist" and def[5].pageType = "search" and def[6].pageType = "settings")
 
     print ""
     print m.pass.ToStr() + " passed, " + m.fail.ToStr() + " failed"

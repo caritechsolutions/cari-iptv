@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Search: on-screen keyboard on the left, results on the right, searching as you type. -->
+<component name="SearchView" extends="Group">
+    <interface>
+        <field id="ent" type="assocarray" />
+        <!-- the chosen result (same shape as a home-page card) -->
+        <field id="selected" type="assocarray" alwaysNotify="true" />
+        <function name="takeFocus" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common.brs" />
+    <script type="text/brightscript" uri="pkg:/components/rows.brs" />
+    <script type="text/brightscript" uri="pkg:/components/screens/SearchView.brs" />
+    <children>
+        <Label text="Search" translation="[90, 160]">
+            <Font role="font" uri="font:BoldSystemFontFile" size="48" />
+        </Label>
+        <MiniKeyboard id="kb" translation="[90, 240]" />
+        <RowList id="results" translation="[640, 150]" visible="false" />
+        <Label id="note" translation="[640, 440]" width="1190" horizAlign="center" wrap="true" color="0xFFFFFF99"
+               text="Type a title or a channel name.">
+            <Font role="font" uri="font:SystemFontFile" size="30" />
+        </Label>
+        <Timer id="typing" repeat="false" duration="0.7" />
+    </children>
+</component>

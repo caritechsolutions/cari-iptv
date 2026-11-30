@@ -16,6 +16,14 @@ sub execute()
         res = LoadPlayback(req, cfg)
     else if op = "guide" then
         res = LoadGuide(req, cfg)
+    else if op = "details" then
+        res = LoadDetails(req, cfg)
+    else if op = "search" then
+        res = LoadSearch(req, cfg)
+    else if op = "progress" then
+        res = ApiCall({ method: "POST", path: "/auth/watch-progress", body: { content_type: req.type, content_id: req.id, progress: req.position, duration: req.duration } }, cfg)
+    else if op = "watchlist" then
+        res = ApiCall({ method: "POST", path: "/auth/watchlist/toggle", body: { content_type: req.type, content_id: req.id } }, cfg)
     else if op = "logout" then
         refresh = RegRead("refresh_token")
         if refresh <> "" then HttpSend("POST", cfg.apiBase + "/api/v1/auth/logout", FormatJson({ refresh_token: refresh }), {}, 8000)

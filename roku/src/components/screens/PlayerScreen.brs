@@ -14,6 +14,9 @@ sub init()
     m.live = false
     m.video.observeField("state", "onState")
     m.bannerTimer.observeField("fire", "hideBanner")
+    m.progressTimer = m.top.findNode("progressTimer")
+    m.progressTimer.observeField("fire", "reportProgress")
+    m.item = invalid     ' the film / episode being played (invalid for live TV)
 
     ' HTTPS streams: trust the system certificate bundle
     agent = CreateObject("roHttpAgent")
@@ -41,6 +44,16 @@ sub onContent()
     m.video.enableUI = (not m.live) and (not m.top.mini)
     m.video.content = node
     m.video.control = "play"
+
+    m.progressTimer.control = "stop"
+    m.item = invalid
+    if not m.live then
+        ' pick up where the viewer stopped, and keep the server told how far they are
+        if c.startAt <> invalid and c.startAt > 0 then m.video.seek = c.startAt
+        m.item = { type: c.type, id: c.id, nextEpisodeId: 0 }
+        if c.nextEpisodeId <> invalid then m.item.nextEpisodeId = c.nextEpisodeId
+        m.progressTimer.control = "start"
+    end if
 
     if m.live then
         name = c.title
@@ -102,6 +115,9 @@ function takeFocus() as boolean
 end function
 
 function stopPlayback() as boolean
+    reportProgress()
+    m.progressTimer.control = "stop"
+    m.item = invalid
     m.video.control = "stop"
     m.video.content = invalid
     m.bannerTimer.control = "stop"
@@ -137,9 +153,31 @@ sub onState()
             m.errorBox.visible = not m.top.mini
             m.top.failed = true
         else
-            closePlayer()
+            ' watched to the end: record it as finished, then the next episode or back out
+            nextId = 0
+            if m.item <> invalid then
+                nextId = m.item.nextEpisodeId
+                dur = Int(m.video.duration)
+                if dur > 0 then m.top.progress = { type: m.item.type, id: m.item.id, position: dur, duration: dur }
+                m.item = invalid
+            end if
+            m.progressTimer.control = "stop"
+            if nextId > 0 then
+                m.top.playNext = nextId
+            else
+                closePlayer()
+            end if
         end if
     end if
+end sub
+
+sub reportProgress()
+    if m.item = invalid then return
+    watched = Int(m.video.position)
+    dur = Int(m.video.duration)
+    ' nothing useful to say before playback has really started
+    if watched < 5 or dur <= 0 then return
+    m.top.progress = { type: m.item.type, id: m.item.id, position: watched, duration: dur }
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean

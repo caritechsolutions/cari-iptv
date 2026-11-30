@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A movie or a TV show: artwork, description, Play / Resume, My List, and the episodes. -->
+<component name="DetailsScreen" extends="Group">
+    <interface>
+        <!-- from the "details" task (model.brs MovieDetails / SeriesDetails) -->
+        <field id="data" type="assocarray" onChange="onData" />
+        <field id="ent" type="assocarray" />
+        <!-- { type: "movie"|"episode", id, startAt, locked } -->
+        <field id="playRequest" type="assocarray" alwaysNotify="true" />
+        <!-- set when My List changed, so the rows behind can refresh -->
+        <field id="listChanged" type="boolean" value="false" alwaysNotify="true" />
+        <function name="takeFocus" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common.brs" />
+    <script type="text/brightscript" uri="pkg:/components/rows.brs" />
+    <script type="text/brightscript" uri="pkg:/components/screens/DetailsScreen.brs" />
+    <children>
+        <Rectangle id="bg" width="1920" height="1080" />
+        <Poster id="backdrop" width="1920" height="1080" loadDisplayMode="scaleToZoom" loadWidth="1280" loadHeight="720" />
+        <Rectangle id="veil" width="1920" height="1080" />
+
+        <Rectangle id="posterPlate" translation="[90, 110]" width="300" height="450" />
+        <Poster id="poster" translation="[90, 110]" width="300" height="450" loadDisplayMode="scaleToZoom" loadWidth="300" loadHeight="450" />
+
+        <Label id="title" translation="[440, 104]" width="1390" maxLines="1">
+            <Font role="font" uri="font:BoldSystemFontFile" size="60" />
+        </Label>
+        <Label id="meta" translation="[440, 186]" width="1390" maxLines="1">
+            <Font role="font" uri="font:SystemFontFile" size="28" />
+        </Label>
+        <Label id="synopsis" translation="[440, 238]" width="1300" wrap="true" maxLines="4" lineSpacing="6" color="0xFFFFFFCC">
+            <Font role="font" uri="font:SystemFontFile" size="28" />
+        </Label>
+        <Label id="starring" translation="[440, 400]" width="1390" maxLines="1" color="0xFFFFFF8C">
+            <Font role="font" uri="font:SystemFontFile" size="24" />
+        </Label>
+        <Label id="director" translation="[440, 436]" width="1390" maxLines="1" color="0xFFFFFF8C">
+            <Font role="font" uri="font:SystemFontFile" size="24" />
+        </Label>
+
+        <Group id="buttons" translation="[440, 490]" />
+
+        <RowList id="episodes" translation="[90, 600]" visible="false" />
+        <Group id="keys" />
+    </children>
+</component>

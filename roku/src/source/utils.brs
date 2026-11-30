@@ -176,3 +176,19 @@ function ClockLabel(seconds as integer) as string
     if mins < 10 then mm = "0" + mm
     return h.ToStr() + ":" + mm + " " + suffix
 end function
+
+' 75 -> "1:15", 3725 -> "1:02:05"
+function ClockTime(seconds as integer) as string
+    if seconds < 0 then seconds = 0
+    h = seconds \ 3600
+    mins = (seconds mod 3600) \ 60
+    secs = seconds mod 60
+    ss = secs.ToStr()
+    if secs < 10 then ss = "0" + ss
+    if h > 0 then
+        mm = mins.ToStr()
+        if mins < 10 then mm = "0" + mm
+        return h.ToStr() + ":" + mm + ":" + ss
+    end if
+    return mins.ToStr() + ":" + ss
+end function

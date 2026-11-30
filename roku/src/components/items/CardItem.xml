@@ -18,6 +18,8 @@
         <Label id="caption" horizAlign="left" vertAlign="center">
             <Font role="font" uri="font:SystemFontFile" size="24" />
         </Label>
+        <Rectangle id="track" height="6" color="0x00000099" visible="false" />
+        <Rectangle id="bar" height="6" visible="false" />
         <Rectangle id="lockPlate" color="0x000000CC" width="118" height="36" translation="[10, 10]" visible="false" />
         <Label id="lockText" text="LOCKED" width="118" height="36" translation="[10, 10]" horizAlign="center" vertAlign="center" visible="false">
             <Font role="font" uri="font:BoldSystemFontFile" size="18" />

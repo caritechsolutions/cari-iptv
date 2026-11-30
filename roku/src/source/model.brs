@@ -55,7 +55,7 @@ end function
 function MakeItem(ctype as string, c as dynamic, ctx as object) as dynamic
     if not IsAA(c) then return invalid
     if Truthy(c.is_adult) and not ctx.adult then return invalid
-    item = { type: ctype, id: Int2(c.id), title: "", subtitle: "", image: "", backdrop: "", synopsis: "", streamUrl: "", locked: false }
+    item = { type: ctype, id: Int2(c.id), title: "", subtitle: "", image: "", backdrop: "", synopsis: "", streamUrl: "", locked: false, progress: 0, resumeEpisodeId: 0 }
     if ctype = "channel" then
         item.title = Str2(c.name)
         item.image = AbsUrl(c.logo_url, ctx.base)
@@ -196,6 +196,8 @@ function NavEntries(config as dynamic) as object
         ]
         seen = { home: true, live_tv: true, movies: true, series: true }
     end if
+    if not seen.DoesExist("watchlist") then out.Push({ label: "My List", pageType: "watchlist", layoutId: 0 })
+    if not seen.DoesExist("search") then out.Push({ label: "Search", pageType: "search", layoutId: 0 })
     if not seen.DoesExist("settings") then out.Push({ label: "Settings", pageType: "settings", layoutId: 0 })
     return out
 end function
@@ -316,4 +318,188 @@ function ZapTarget(channels as dynamic, fromId as integer, delta as integer, ctx
         if it <> invalid and not it.locked and it.streamUrl <> "" then return channels[idx]
     end for
     return invalid
+end function
+
+' ---------- watching: resume, continue watching, my list, search, details ----------
+
+' Share of a title already watched, in thousandths (0 when unknown or finished)
+function ProgressPermille(progress as dynamic, duration as dynamic, completed as dynamic) as integer
+    p = Int2(progress)
+    d = Int2(duration)
+    if Truthy(completed) or p <= 0 or d <= 0 then return 0
+    if p >= d then return 0
+    return (p * 1000) \ d
+end function
+
+' /auth/continue-watching -> cards. Shows resume at their last episode.
+function ContinueItems(list as dynamic, ctx as object) as object
+    out = []
+    if not IsArr(list) then return out
+    for each c in list
+        ctype = Str2(c.content_type)
+        if ctype = "movie" or ctype = "series" then
+            it = MakeItem(ctype, c, ctx)
+            if it <> invalid and it.id > 0 then
+                if it.backdrop <> "" then it.image = it.backdrop
+                it.progress = ProgressPermille(c.progress_seconds, c.duration_seconds, false)
+                if it.progress < 10 then it.progress = 10    ' always show that it was started
+                remaining = Int2(c.duration_seconds) - Int2(c.progress_seconds)
+                label = ""
+                if remaining > 60 then label = (remaining \ 60).ToStr() + " min left"
+                if ctype = "series" then
+                    it.resumeEpisodeId = Int2(c.resume_episode_id)
+                    ep = "S" + Str2(c.resume_season_number) + " E" + Str2(c.resume_episode_number)
+                    if label <> "" then label = ep + "  ·  " + label else label = ep
+                end if
+                it.subtitle = label
+                out.Push(it)
+            end if
+        end if
+    end for
+    return out
+end function
+
+' /auth/watchlist rows ([{content_type, content_id}]) matched against the catalogue lists
+function WatchlistItems(list as dynamic, movies as dynamic, series as dynamic, ctx as object) as object
+    out = []
+    if not IsArr(list) then return out
+    index = { movie: {}, series: {} }
+    if IsArr(movies) then
+        for each c in movies
+            index.movie[Str2(c.id)] = c
+        end for
+    end if
+    if IsArr(series) then
+        for each c in series
+            index.series[Str2(c.id)] = c
+        end for
+    end if
+    for each w in list
+        ctype = Str2(w.content_type)
+        if index.DoesExist(ctype) then
+            c = index[ctype][Str2(w.content_id)]
+            it = MakeItem(ctype, c, ctx)
+            if it <> invalid then out.Push(it)
+        end if
+    end for
+    return out
+end function
+
+function InWatchlist(list as dynamic, ctype as string, id as integer) as boolean
+    if not IsArr(list) then return false
+    for each w in list
+        if Str2(w.content_type) = ctype and Int2(w.content_id) = id then return true
+    end for
+    return false
+end function
+
+' /search results (one mixed list) -> rows by kind
+function SearchRows(list as dynamic, ctx as object) as object
+    movies = []
+    shows = []
+    channels = []
+    if IsArr(list) then
+        for each c in list
+            ctype = Str2(c.content_type)
+            ' search returns one image field whatever the kind
+            if ctype = "channel" then
+                it = MakeItem("channel", { id: c.id, name: c.title, logo_url: c.image_url, is_free: c.is_free, is_restricted: c.is_restricted, is_adult: c.is_adult }, ctx)
+                if it <> invalid then channels.Push(it)
+            else if ctype = "movie" or ctype = "series" then
+                it = MakeItem(ctype, { id: c.id, title: c.title, poster_url: c.image_url, year: c.year, genres: c.genres, vote_average: c.vote_average, is_free: c.is_free, is_restricted: c.is_restricted, is_adult: c.is_adult }, ctx)
+                if it <> invalid then
+                    if ctype = "movie" then movies.Push(it) else shows.Push(it)
+                end if
+            end if
+        end for
+    end if
+    rows = []
+    AddRow(rows, "Movies", "poster", movies)
+    AddRow(rows, "TV Shows", "poster", shows)
+    AddRow(rows, "Channels", "channel", channels)
+    return rows
+end function
+
+' "Starring" and "Director" lines from a cast list
+function CastLines(cast as dynamic) as object
+    actors = []
+    directors = []
+    if IsArr(cast) then
+        for each p in cast
+            role = LCase(Str2(p.role))
+            if role = "" then role = "actor"
+            if role = "actor" and actors.Count() < 5 and Str2(p.name) <> "" then actors.Push(Str2(p.name))
+            if (role = "director" or role = "creator") and directors.Count() < 2 and Str2(p.name) <> "" then directors.Push(Str2(p.name))
+        end for
+    end if
+    return { starring: actors.Join(", "), director: directors.Join(", ") }
+end function
+
+' Movie record (+ its watch progress) -> what the details screen shows
+function MovieDetails(c as object, prog as dynamic, inList as boolean, ctx as object) as dynamic
+    it = MakeItem("movie", c, ctx)
+    if it = invalid then return invalid
+    lines = CastLines(c.cast)
+    d = { type: "movie", id: it.id, title: it.title, meta: it.subtitle, synopsis: it.synopsis, poster: it.image, backdrop: it.backdrop,
+          starring: lines.starring, director: lines.director, locked: it.locked, inList: inList, hasStream: (it.streamUrl <> ""),
+          resumeAt: 0, seasons: [], playEpisodeId: 0, playLabel: "Play" }
+    if IsAA(prog) and ProgressPermille(prog.progress_seconds, prog.duration_seconds, prog.completed) > 0 and Int2(prog.progress_seconds) > 30 then
+        d.resumeAt = Int2(prog.progress_seconds)
+    end if
+    return d
+end function
+
+' Series record (+ per-episode progress, + the episode to resume) -> details screen data
+function SeriesDetails(c as object, progMap as dynamic, resumeEpisodeId as integer, inList as boolean, ctx as object) as dynamic
+    it = MakeItem("series", c, ctx)
+    if it = invalid then return invalid
+    lines = CastLines(c.cast)
+    d = { type: "series", id: it.id, title: it.title, meta: it.subtitle, synopsis: it.synopsis, poster: it.image, backdrop: it.backdrop,
+          starring: lines.starring, director: lines.director, locked: it.locked, inList: inList, hasStream: false,
+          resumeAt: 0, seasons: [], playEpisodeId: 0, playLabel: "Play" }
+    first = invalid
+    resume = invalid
+    if IsArr(c.seasons) then
+        for each sn in c.seasons
+            num = Int2(sn.season_number)
+            name = Str2(sn.name)
+            if name = "" then name = "Season " + num.ToStr()
+            season = { number: num, title: name, episodes: [] }
+            if IsArr(sn.episodes) then
+                for each e in sn.episodes
+                    url = AbsUrl(e.stream_url, ctx.base)
+                    if url <> "" then
+                        epNum = Int2(e.episode_number)
+                        title = Str2(e.title)
+                        if title = "" then title = "Episode " + epNum.ToStr()
+                        ep = { id: Int2(e.id), season: num, number: epNum, title: epNum.ToStr() + ". " + title, synopsis: Str2(e.synopsis),
+                               image: AbsUrl(e.still_url, ctx.base), runtime: Int2(e.runtime), progress: 0, resumeAt: 0 }
+                        if ep.image = "" then ep.image = it.backdrop
+                        if ep.image = "" then ep.image = it.image
+                        pr = invalid
+                        if IsAA(progMap) then pr = progMap[Str2(e.id)]
+                        if IsAA(pr) then
+                            ep.progress = ProgressPermille(pr.progress_seconds, pr.duration_seconds, pr.completed)
+                            if ep.progress > 0 and Int2(pr.progress_seconds) > 30 then ep.resumeAt = Int2(pr.progress_seconds)
+                            if Truthy(pr.completed) then ep.progress = 1000
+                        end if
+                        season.episodes.Push(ep)
+                        if first = invalid then first = ep
+                        if ep.id = resumeEpisodeId then resume = ep
+                    end if
+                end for
+            end if
+            if season.episodes.Count() > 0 then d.seasons.Push(season)
+        end for
+    end if
+    target = first
+    if resume <> invalid then target = resume
+    if target <> invalid then
+        d.hasStream = true
+        d.playEpisodeId = target.id
+        d.resumeAt = target.resumeAt
+        d.playLabel = "Play S" + target.season.ToStr() + " E" + target.number.ToStr()
+        if resume <> invalid then d.playLabel = "Resume S" + target.season.ToStr() + " E" + target.number.ToStr()
+    end if
+    return d
 end function

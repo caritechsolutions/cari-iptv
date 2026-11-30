@@ -8,6 +8,8 @@ sub init()
     m.synopsis = m.top.findNode("synopsis")
     m.rows = m.top.findNode("rows")
     m.guide = m.top.findNode("guide")
+    m.search = m.top.findNode("search")
+    m.restore = invalid
     m.note = m.top.findNode("note")
     m.settings = m.top.findNode("settings")
     m.signOut = m.top.findNode("signOut")
@@ -17,30 +19,21 @@ sub init()
     m.top.findNode("veil").color = HexColor(m.cfg.background, "B3")
     m.meta.color = HexColor(m.cfg.primary)
 
-    m.rows.itemComponentName = "CardItem"
+    SetupRowList(m.rows, m.cfg)
     m.rows.numRows = 3
     m.rows.itemSize = [1830, 420]
-    m.rows.itemSpacing = [0, 26]
-    m.rows.rowItemSpacing = [[24, 0]]
-    m.rows.rowLabelOffset = [[0, 14]]
-    m.rows.showRowLabel = [true]
-    m.rows.showRowCounter = [false]
-    m.rows.rowFocusAnimationStyle = "floatingFocus"
-    m.rows.vertFocusAnimationStyle = "fixedFocus"
-    m.rows.drawFocusFeedback = true
-    m.rows.focusBitmapBlendColor = HexColor(m.cfg.primary)
-    m.rows.rowLabelColor = "0xFFFFFFE6"
     m.rows.observeField("rowItemFocused", "onItemFocused")
     m.rows.observeField("rowItemSelected", "onItemSelected")
     m.signOut.observeField("buttonSelected", "onSignOut")
     m.guide.observeField("selected", "onGuideSelected")
+    m.search.observeField("selected", "onGuideSelected")
     m.backdropTimer.observeField("fire", "applyBackdrop")
 
     m.entries = []       ' navigation entries
     m.navNodes = []      ' { label, bar } per entry
     m.page = -1          ' index of the page on screen
     m.cursor = 0         ' highlighted menu entry
-    m.area = "nav"       ' where focus is: nav | rows | guide | settings
+    m.area = "nav"       ' where focus is: nav | rows | guide | search | settings
     m.guideStamp = 0     ' when the guide on screen was loaded
     m.cache = {}         ' page index -> { rows, note, stamp }
     m.loadSeq = 0
@@ -129,6 +122,7 @@ sub openPage(index as integer)
 
     m.rows.visible = false
     m.guide.visible = false
+    m.search.visible = false
     m.details.visible = false
     m.settings.visible = false
     m.note.visible = false
@@ -136,6 +130,14 @@ sub openPage(index as integer)
 
     if e.pageType = "settings" then
         m.settings.visible = true
+        return
+    end if
+
+    if e.pageType = "search" then
+        m.search.ent = m.ent
+        m.search.visible = true
+        if m.wantRows = true then focusBody()
+        m.wantRows = false
         return
     end if
 
@@ -218,13 +220,6 @@ sub onGuideSelected(event as object)
     if it <> invalid then m.top.playRequest = it
 end sub
 
-function cardSize(style as string) as object
-    if style = "hero" then return [640, 360]
-    if style = "backdrop" then return [400, 273]
-    if style = "channel" then return [280, 202]
-    return [220, 330]
-end function
-
 sub showRows(rows as object, note as string)
     m.pageRows = rows
     if rows.Count() = 0 then
@@ -233,41 +228,51 @@ sub showRows(rows as object, note as string)
         m.rows.visible = false
         m.details.visible = false
         if m.area = "rows" then focusNav()
+        m.restore = invalid
         return
     end if
     m.note.visible = false
 
-    root = CreateObject("roSGNode", "ContentNode")
-    sizes = []
-    heights = []
-    for each r in rows
-        rowNode = root.createChild("ContentNode")
-        rowNode.title = r.title
-        size = cardSize(r.style)
-        sizes.Push(size)
-        heights.Push(size[1] + 62)
-        for each it in r.items
-            card = rowNode.createChild("ContentNode")
-            card.addFields({ cardStyle: r.style, imageUrl: it.image, locked: it.locked })
-            card.title = it.title
-        end for
-    end for
-    m.rows.rowItemSize = sizes
-    m.rows.rowHeights = heights
-    m.rows.content = root
-    m.rows.jumpToRowItem = [0, 0]
+    FillRowList(m.rows, rows)
+    ' after a refresh, go back to where the viewer was (if that card still exists)
+    at = [0, 0]
+    if m.restore <> invalid and RowItemAt(rows, m.restore[0], m.restore[1]) <> invalid then at = m.restore
+    m.restore = invalid
+    m.rows.jumpToRowItem = at
     m.rows.visible = true
     m.details.visible = true
-    showDetails(0, 0)
-    if m.area = "rows" or m.wantRows = true then focusRows()
+    showDetails(at[0], at[1])
+    ' (not while another screen is on top of this one: it has the remote)
+    if m.top.visible and (m.area = "rows" or m.wantRows = true) then focusRows()
     m.wantRows = false
 end sub
 
+' Called when something the rows show may have changed (watch progress, My List):
+' other pages reload when next opened; the page on screen reloads in place.
+function refresh() as boolean
+    m.cache = {}
+    if m.page < 0 or m.page >= m.entries.Count() then return true
+    kind = m.entries[m.page].pageType
+    if kind = "settings" or kind = "live_tv" or kind = "search" then return true
+    if m.rows.visible then
+        f = m.rows.rowItemFocused
+        if f <> invalid and f.Count() = 2 then m.restore = [f[0], f[1]]
+    end if
+    wasRows = (m.area = "rows")
+    reloadPage()
+    if wasRows then m.wantRows = true
+    return true
+end function
+
+' Load the current page again without blanking it first
+sub reloadPage()
+    e = m.entries[m.page]
+    m.loadSeq = m.loadSeq + 1
+    RunApi({ op: "page", tag: m.loadSeq.ToStr() + ":" + m.page.ToStr(), pageType: e.pageType, layoutId: e.layoutId, ent: m.ent }, "onPage")
+end sub
+
 function itemAt(row as integer, col as integer) as dynamic
-    if row < 0 or row >= m.pageRows.Count() then return invalid
-    items = m.pageRows[row].items
-    if col < 0 or col >= items.Count() then return invalid
-    return items[col]
+    return RowItemAt(m.pageRows, row, col)
 end function
 
 sub onItemFocused()
@@ -342,6 +347,10 @@ function focusBody() as boolean
         m.area = "settings"
         m.rows.drawFocusFeedback = false
         m.signOut.setFocus(true)
+    else if m.search.visible then
+        m.area = "search"
+        m.rows.drawFocusFeedback = false
+        m.search.callFunc("takeFocus")
     else if m.guide.visible then
         m.area = "guide"
         m.guide.active = true

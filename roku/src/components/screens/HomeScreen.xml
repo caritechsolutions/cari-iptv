@@ -10,9 +10,11 @@
         <!-- true while the programme guide is the page on screen (the live preview plays over it) -->
         <field id="guideVisible" type="boolean" value="false" />
         <function name="takeFocus" />
+        <function name="refresh" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />
     <script type="text/brightscript" uri="pkg:/components/common.brs" />
+    <script type="text/brightscript" uri="pkg:/components/rows.brs" />
     <script type="text/brightscript" uri="pkg:/components/screens/HomeScreen.brs" />
     <children>
         <Poster id="backdrop" width="1920" height="1080" opacity="0.0" loadDisplayMode="scaleToZoom" loadWidth="1280" loadHeight="720" />
@@ -35,6 +37,7 @@
 
         <RowList id="rows" translation="[90, 470]" visible="false" />
         <GuideView id="guide" visible="false" />
+        <SearchView id="search" visible="false" />
 
         <Label id="note" width="1920" horizAlign="center" translation="[0, 520]" color="0xFFFFFF99" visible="false">
             <Font role="font" uri="font:SystemFontFile" size="34" />

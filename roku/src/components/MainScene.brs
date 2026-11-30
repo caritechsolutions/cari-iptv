@@ -4,6 +4,9 @@ sub init()
     m.home = m.top.findNode("home")
     m.link = m.top.findNode("link")
     m.player = m.top.findNode("player")
+    m.details = m.top.findNode("details")
+    m.detailsOpen = false    ' the details screen is up (possibly under the player)
+    m.dirty = false          ' watch progress or My List changed: the home rows need reloading
     m.loading = m.top.findNode("loading")
     m.errorBox = m.top.findNode("errorBox")
     m.errorText = m.top.findNode("errorText")
@@ -21,6 +24,10 @@ sub init()
     m.player.observeField("zap", "onZap")
     m.player.observeField("failed", "onPlayerFailed")
     m.home.observeField("guideVisible", "onGuideVisible")
+    m.details.observeField("playRequest", "onDetailsPlay")
+    m.details.observeField("listChanged", "onListChanged")
+    m.player.observeField("progress", "onProgress")
+    m.player.observeField("playNext", "onPlayNext")
     m.previewId = 0      ' channel playing in the guide's preview window (0 = none)
     m.zapDelta = 0
     m.zapTries = 0
@@ -37,7 +44,8 @@ sub showOnly(name as string)
     m.loading.visible = (name = "loading")
     m.errorBox.visible = (name = "error")
     m.link.visible = (name = "link")
-    m.home.visible = (name = "home" or name = "player")
+    m.home.visible = (name = "home") or (name = "player" and not m.detailsOpen)
+    m.details.visible = (name = "details") or (name = "player" and m.detailsOpen)
     m.player.visible = (name = "player") or (name = "home" and m.previewId <> 0)
     m.link.active = (name = "link")
     m.screen = name
@@ -80,6 +88,7 @@ end sub
 
 sub onSignedOut()
     m.player.callFunc("stopPlayback")
+    m.detailsOpen = false
     m.previewId = 0
     m.player.mini = false
     showLink()
@@ -89,15 +98,15 @@ end sub
 sub onPlayRequest(event as object)
     item = event.getData()
     if item = invalid then return
+    if item.type = "movie" or item.type = "series" then
+        openDetails(item.type, item.id)
+        return
+    end if
+    if item.type <> "channel" then return
     if item.locked = true then
-        message("Subscription needed", "This title is part of a subscription package. Visit " + DisplayHost(m.cfg.apiBase) + " to subscribe, then come back and enjoy.")
+        lockedMessage()
         return
     end if
-    if item.type = "series" then
-        message(item.title, "Episode browsing for TV shows arrives in the next build of this app.")
-        return
-    end if
-    if item.type <> "channel" and item.type <> "movie" then return
     if m.playPending = true then return
     m.zapDelta = 0
     if item.type = "channel" and item.fromGuide = true then
@@ -112,6 +121,91 @@ sub onPlayRequest(event as object)
     end if
     m.playPending = true
     RunApi({ op: "playback", tag: "playback", type: item.type, id: item.id, ent: m.ent }, "onPlayback")
+end sub
+
+sub lockedMessage()
+    message("Subscription needed", "This is part of a subscription package. Visit " + DisplayHost(m.cfg.apiBase) + " to subscribe, then come back and enjoy.")
+end sub
+
+' ---------- details screen (movies and shows) ----------
+sub openDetails(ctype as string, id as integer)
+    if m.detailsPending = true then return
+    m.detailsPending = true
+    RunApi({ op: "details", tag: "open", type: ctype, id: id, ent: m.ent }, "onDetails")
+end sub
+
+sub onDetails(event as object)
+    m.detailsPending = false
+    res = event.getData()
+    if res.code = "UNAUTHORIZED" then
+        showLink()
+        return
+    end if
+    if not res.ok then
+        if res.tag = "open" then message("Cannot open this right now", res.message)
+        return
+    end if
+    if res.tag = "refresh" then
+        ' fresh resume point after watching; only if that title is still the one on screen
+        cur = m.details.data
+        if not m.detailsOpen or cur = invalid or cur.id <> res.data.id or cur.type <> res.data.type then return
+        m.details.data = res.data
+        return
+    end if
+    m.details.ent = m.ent
+    m.details.data = res.data
+    m.detailsOpen = true
+    showOnly("details")
+    m.details.callFunc("takeFocus")
+end sub
+
+sub closeDetails()
+    m.detailsOpen = false
+    showOnly("home")
+    if m.dirty then
+        m.dirty = false
+        m.home.callFunc("refresh")
+    end if
+    m.home.callFunc("takeFocus")
+end sub
+
+sub onDetailsPlay(event as object)
+    item = event.getData()
+    if item = invalid then return
+    if item.locked = true then
+        lockedMessage()
+        return
+    end if
+    if m.playPending = true then return
+    m.playPending = true
+    m.zapDelta = 0
+    RunApi({ op: "playback", tag: "playback", type: item.type, id: item.id, startAt: item.startAt, ent: m.ent }, "onPlayback")
+end sub
+
+sub onListChanged()
+    m.dirty = true
+end sub
+
+' The player reports how far the viewer is; saved on the server so every device can resume
+sub onProgress(event as object)
+    p = event.getData()
+    if p = invalid then return
+    m.dirty = true
+    RunApi({ op: "progress", tag: "progress", type: p.type, id: p.id, position: p.position, duration: p.duration }, "onProgressSaved")
+end sub
+
+sub onProgressSaved(event as object)
+    res = event.getData()
+    if res.code = "UNAUTHORIZED" then onSignedOut()
+end sub
+
+' An episode ended and another follows
+sub onPlayNext(event as object)
+    id = event.getData()
+    if id <= 0 or m.screen <> "player" or m.playPending = true then return
+    m.playPending = true
+    m.zapDelta = 0
+    RunApi({ op: "playback", tag: "playback", type: "episode", id: id, startAt: 0, ent: m.ent }, "onPlayback")
 end sub
 
 ' ---------- live preview window over the programme guide ----------
@@ -205,7 +299,19 @@ sub onPlayerClosed()
         m.previewId = 0
         m.player.mini = false
     end if
+    if m.detailsOpen then
+        ' back to the title's page, with its resume point brought up to date
+        showOnly("details")
+        m.details.callFunc("takeFocus")
+        cur = m.details.data
+        if cur <> invalid then RunApi({ op: "details", tag: "refresh", type: cur.type, id: cur.id, ent: m.ent }, "onDetails")
+        return
+    end if
     showOnly("home")
+    if m.dirty then
+        m.dirty = false
+        m.home.callFunc("refresh")
+    end if
     m.home.callFunc("takeFocus")
 end sub
 
@@ -231,6 +337,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
         else
             showLink()
         end if
+        return true
+    end if
+    if m.screen = "details" and key = "back" then
+        closeDetails()
         return true
     end if
     return false

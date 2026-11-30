@@ -8,6 +8,9 @@ sub init()
     m.lockPlate = m.top.findNode("lockPlate")
     m.lockText = m.top.findNode("lockText")
     m.plate.color = HexColor(m.cfg.surface)
+    m.track = m.top.findNode("track")
+    m.bar = m.top.findNode("bar")
+    m.bar.color = HexColor(m.cfg.primary)
 end sub
 
 sub render()
@@ -68,6 +71,19 @@ sub render()
     else
         m.strip.visible = false
         m.caption.visible = false
+    end if
+
+    ' how far the viewer has got, along the bottom of the picture
+    if c.progress > 0 then
+        m.track.visible = true
+        m.track.width = w
+        m.track.translation = [0, artH - 6]
+        m.bar.visible = true
+        m.bar.width = (w * c.progress) / 1000
+        m.bar.translation = [0, artH - 6]
+    else
+        m.track.visible = false
+        m.bar.visible = false
     end if
 
     m.lockPlate.visible = c.locked
