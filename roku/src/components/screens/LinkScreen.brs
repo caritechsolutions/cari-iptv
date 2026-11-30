@@ -65,7 +65,7 @@ sub onStart(event as object)
         return
     end if
     m.deviceCode = res.data.device_code
-    m.code.text = spaced(res.data.user_code)
+    m.code.text = res.data.user_code
     m.interval = Int2(res.data.interval)
     if m.interval < 3 then m.interval = 5
     m.expiresAt = NowSeconds() + Int2(res.data.expires_in)
@@ -74,16 +74,6 @@ sub onStart(event as object)
     m.tickTimer.control = "start"
     schedulePoll()
 end sub
-
-' "ABCD-EFGH" -> "A B C D - E F G H" so the code is easy to read from the sofa
-function spaced(code as string) as string
-    out = ""
-    for i = 1 to Len(code)
-        if i > 1 then out = out + " "
-        out = out + Mid(code, i, 1)
-    end for
-    return out
-end function
 
 sub schedulePoll()
     m.pollTimer.control = "stop"

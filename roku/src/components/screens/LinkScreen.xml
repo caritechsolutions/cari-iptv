@@ -32,8 +32,8 @@
         <Label text="Your code" translation="[1040, 370]" width="740" horizAlign="center" color="0xFFFFFF99">
             <Font role="font" uri="font:SystemFontFile" size="32" />
         </Label>
-        <Label id="code" translation="[1040, 450]" width="740" horizAlign="center">
-            <Font role="font" uri="font:BoldSystemFontFile" size="104" />
+        <Label id="code" translation="[1040, 455]" width="740" horizAlign="center">
+            <Font role="font" uri="font:BoldSystemFontFile" size="92" />
         </Label>
         <Label id="expires" translation="[1040, 630]" width="740" horizAlign="center" color="0xFFFFFF99">
             <Font role="font" uri="font:SystemFontFile" size="28" />
