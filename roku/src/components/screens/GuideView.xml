@@ -32,10 +32,12 @@
             <Label id="when" width="1150" translation="[0, 74]" maxLines="1">
                 <Font role="font" uri="font:SystemFontFile" size="28" />
             </Label>
-            <Label id="desc" width="1150" translation="[0, 120]" wrap="true" maxLines="3" lineSpacing="6" color="0xFFFFFFB3">
+            <Rectangle id="onTrack" translation="[0, 114]" width="420" height="6" color="0xFFFFFF33" visible="false" />
+            <Rectangle id="onFill" translation="[0, 114]" width="0" height="6" visible="false" />
+            <Label id="desc" width="1150" translation="[0, 130]" wrap="true" maxLines="3" lineSpacing="6" color="0xFFFFFFB3">
                 <Font role="font" uri="font:SystemFontFile" size="26" />
             </Label>
-            <Label id="hint" translation="[0, 228]" width="1150" color="0xFFFFFF66" text="OK: watch here      * : more information">
+            <Label id="hint" translation="[0, 238]" width="1150" color="0xFFFFFF66" text="OK: watch here">
                 <Font role="font" uri="font:SystemFontFile" size="22" />
             </Label>
         </Group>

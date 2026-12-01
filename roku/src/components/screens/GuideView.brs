@@ -97,6 +97,11 @@ sub init()
     m.extra = {}         ' title (lower case) -> { poster, synopsis, meta } or { none: true }
     m.extraCount = 0
     m.shownKey = ""
+    m.infoWanted = ""    ' * was pressed before the lookup came back: open the page if there is one
+    m.hint = m.top.findNode("hint")
+    m.onTrack = m.top.findNode("onTrack")
+    m.onFill = m.top.findNode("onFill")
+    m.onFill.color = HexColor(m.cfg.primary)
 end sub
 
 function nowSec() as integer
@@ -302,10 +307,20 @@ sub showDetails(now as integer)
     if row.locked then line = line + "  ·  Subscription needed"
     m.when.text = line
     m.desc.text = p.desc
+    ' progress of a programme that is on now
+    if now >= p.start and now < p.start + p.dur then
+        m.onFill.width = ((now - p.start) * 420) \ p.dur
+        m.onTrack.visible = true
+        m.onFill.visible = true
+    else
+        m.onTrack.visible = false
+        m.onFill.visible = false
+    end if
 
     ' extra information: straight away if already looked up, otherwise once focus rests
     m.rest.control = "stop"
     key = LCase(p.title)
+    if key <> m.infoWanted then m.infoWanted = ""
     m.shownKey = key
     known = invalid
     if not p.filler then known = m.extra[key]
@@ -330,6 +345,12 @@ sub applyExtra(x as dynamic, p as object)
         m.desc.width = 1150
     end if
     if x <> invalid and x.synopsis <> invalid and x.synopsis <> "" and (p.desc = "" or Len(x.synopsis) > Len(p.desc)) then m.desc.text = x.synopsis
+    ' the * key is offered only when there is something more to show
+    if x <> invalid and x.enriched = true then
+        m.hint.text = "OK: watch here      * : more information"
+    else
+        m.hint.text = "OK: watch here"
+    end if
 end sub
 
 function focusedProgramme() as dynamic
@@ -356,13 +377,18 @@ sub onExtra(event as object)
         m.extraCount = 0
     end if
     entry = { none: true }
-    if res.data.enriched = true then entry = { poster: res.data.poster, synopsis: res.data.synopsis }
+    if res.data.enriched = true then entry = { enriched: true, poster: res.data.poster, synopsis: res.data.synopsis }
     m.extra[res.tag] = entry
     m.extraCount = m.extraCount + 1
     if res.tag = m.shownKey then
         p = focusedProgramme()
-        if p <> invalid and LCase(p.title) = res.tag then applyExtra(entry, p)
+        if p <> invalid and LCase(p.title) = res.tag then
+            applyExtra(entry, p)
+            ' * was pressed while this was being looked up
+            if m.infoWanted = res.tag and entry.enriched = true then m.top.infoRequest = p
+        end if
     end if
+    if m.infoWanted = res.tag then m.infoWanted = ""
 end sub
 
 function takeFocus() as boolean
@@ -445,8 +471,19 @@ function onKeyEvent(key as string, press as boolean) as boolean
 
     else if key = "options" or key = "info" then
         ' more information about the focused programme
+        ' ... only when the service has more to show for it
         p = focusedProgramme()
-        if p <> invalid then m.top.infoRequest = p
+        if p <> invalid and not p.filler then
+            known = m.extra[LCase(p.title)]
+            if known = invalid then
+                ' not looked up yet: ask now, and open the page if something comes back
+                m.infoWanted = LCase(p.title)
+                m.rest.control = "stop"
+                lookUpFocused()
+            else if known.enriched = true then
+                m.top.infoRequest = p
+            end if
+        end if
         return true
 
     else if key = "OK" or key = "play" then

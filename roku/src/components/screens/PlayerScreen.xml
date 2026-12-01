@@ -42,7 +42,9 @@
             <Label id="now" translation="[350, 912]" width="1450" maxLines="1" color="0xFFFFFFE6">
                 <Font role="font" uri="font:SystemFontFile" size="30" />
             </Label>
-            <Label id="nxt" translation="[350, 960]" width="1450" maxLines="1" color="0xFFFFFF99">
+            <Rectangle id="nowTrack" translation="[350, 958]" width="900" height="6" color="0xFFFFFF33" visible="false" />
+            <Rectangle id="nowFill" translation="[350, 958]" width="0" height="6" visible="false" />
+            <Label id="nxt" translation="[350, 974]" width="1450" maxLines="1" color="0xFFFFFF99">
                 <Font role="font" uri="font:SystemFontFile" size="28" />
             </Label>
             <Label text="Up / Down: change channel      OK: info      Back: exit" translation="[90, 1016]" width="1740" horizAlign="right" color="0xFFFFFF66">

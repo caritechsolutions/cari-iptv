@@ -20,6 +20,11 @@ sub init()
     m.top.findNode("bannerLine").color = HexColor(m.cfg.primary)
     m.top.findNode("logoPlate").color = HexColor(m.cfg.surface)
     m.bannerTimer.observeField("fire", "hideBanner")
+    m.nowTrack = m.top.findNode("nowTrack")
+    m.nowFill = m.top.findNode("nowFill")
+    m.nowFill.color = HexColor(m.cfg.primary)
+    m.nowStart = 0
+    m.nowEnd = 0
 
     ' film / episode controls
     m.osd = m.top.findNode("osd")
@@ -129,6 +134,12 @@ sub onContent()
         nextText = ""
         if c.nxt <> invalid and c.nxt <> "" then nextText = "Next:  " + c.nxt
         m.top.findNode("nxt").text = nextText
+        m.nowStart = 0
+        m.nowEnd = 0
+        if c.nowStart <> invalid and c.nowEnd <> invalid and c.nowEnd > c.nowStart then
+            m.nowStart = c.nowStart
+            m.nowEnd = c.nowEnd
+        end if
         if not m.top.mini then showBanner()
     else
         m.banner.visible = false
@@ -157,6 +168,16 @@ end sub
 
 ' ---------- live banner ----------
 sub showBanner()
+    ' how far through the programme on air (whole-number arithmetic: these are timestamps)
+    now = CreateObject("roDateTime").AsSeconds()
+    if m.nowEnd > m.nowStart and now >= m.nowStart and now < m.nowEnd then
+        m.nowFill.width = ((now - m.nowStart) * 900) \ (m.nowEnd - m.nowStart)
+        m.nowTrack.visible = true
+        m.nowFill.visible = true
+    else
+        m.nowTrack.visible = false
+        m.nowFill.visible = false
+    end if
     m.banner.visible = true
     m.bannerTimer.control = "stop"
     m.bannerTimer.control = "start"
@@ -504,6 +525,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
         else if key = "up" or key = "down" then
             m.top.findNode("now").text = "Changing channel..."
             m.top.findNode("nxt").text = ""
+            m.nowEnd = 0
             showBanner()
             if key = "up" then
                 m.top.zap = 1

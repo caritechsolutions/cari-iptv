@@ -167,7 +167,7 @@ function LoadPlayback(req as object, cfg as object) as object
         end if
     end if
 
-    data = { url: url, title: title, live: (ctype = "channel"), type: ctype, id: id, number: 0, logo: "", now: "", nxt: "",
+    data = { url: url, title: title, live: (ctype = "channel"), type: ctype, id: id, number: 0, logo: "", now: "", nxt: "", nowStart: 0, nowEnd: 0,
              startAt: Int2(req.startAt), nextEpisodeId: 0, nextTitle: "", seriesId: 0, introStart: -1, introEnd: -1, creditsStart: -1 }
     if ctype <> "channel" then
         mk = PlaybackMarkers(c.markers)
@@ -181,6 +181,8 @@ function LoadPlayback(req as object, cfg as object) as object
         nn = NowNext(c)
         data.now = nn.now
         data.nxt = nn.nxt
+        data.nowStart = nn.nowStart
+        data.nowEnd = nn.nowEnd
     else if ctype = "episode" then
         data.seriesId = Int2(c.series_id)
         if IsAA(c.next_episode) and Str2(c.next_episode.stream_url) <> "" then

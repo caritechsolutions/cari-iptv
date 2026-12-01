@@ -312,11 +312,13 @@ end function
 
 ' "Now" and "Next" lines for a channel record from /channels/{id}
 function NowNext(c as dynamic) as object
-    out = { now: "", nxt: "" }
+    out = { now: "", nxt: "", nowStart: 0, nowEnd: 0 }
     if not IsAA(c) then return out
     if IsAA(c.now_playing) and Str2(c.now_playing.title) <> "" then
         out.now = Str2(c.now_playing.title)
         e = IsoToSeconds(c.now_playing.end_time)
+        out.nowStart = IsoToSeconds(c.now_playing.start_time)
+        out.nowEnd = e
         if e > 0 then out.now = out.now + "  (until " + ClockLabel(e) + ")"
     end if
     if IsAA(c.next_up) and Str2(c.next_up.title) <> "" then

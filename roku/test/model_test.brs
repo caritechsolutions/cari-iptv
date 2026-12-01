@@ -128,6 +128,7 @@ sub main()
 
     ' ---- now / next
     nn = NowNext(ParseJson("{""now_playing"":{""title"":""News"",""end_time"":""2026-11-30 15:00:00""},""next_up"":{""title"":""Sport"",""start_time"":""2026-11-30 15:00:00""}}"))
+    check("now/next carries the times for a progress bar", nn.nowEnd = 1796050800 and nn.nowStart = 0)
     check("now/next lines", Left(nn.now, 12) = "News  (until" and Right(nn.nxt, 5) = "Sport")
     check("now/next empty", NowNext(ParseJson("{""now_playing"":null}")).now = "")
 
