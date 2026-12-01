@@ -2,9 +2,11 @@
 # Puts three short test streams on a VOD server so the encryption options for
 # live-TV timeshift can be tried on every device (Roku, web, Android, iOS).
 #
-#   A  CMAF chunks, no encryption         (does the device play CMAF at all?)
-#   B  CMAF chunks, AES-128, key by URL   (the option proposed for timeshift)
-#   D  TS chunks,   AES-128, key by URL   (what the VOD server does today)
+#   A   CMAF chunks, audio and video together, no encryption
+#   B   CMAF chunks, audio and video together, AES-128, key by URL
+#   A2  CMAF chunks, audio in its own track, no encryption
+#   B2  CMAF chunks, audio in its own track, AES-128, key by URL   (proposed for timeshift)
+#   D   TS chunks, AES-128, key by URL   (what the VOD server does today)
 #
 # Run on the VOD server:
 #   curl -sSL "https://raw.githubusercontent.com/caritechsolutions/cari-iptv/BRANCH/tools/enctest/install.sh?$(date +%s)" | sudo bash
@@ -48,7 +50,7 @@ owner=$(stat -c '%U:%G' "$LIBRARY")
 chown -R "$owner" "$DEST"
 chmod -R a+rX "$DEST"
 
-for d in a_cmaf_clear b_cmaf_aes128 d_ts_aes128; do
+for d in a_cmaf_clear b_cmaf_aes128 d_ts_aes128 a2_cmaf_split_clear b2_cmaf_split_aes128; do
     [ -s "$DEST/$d/master.m3u8" ] || { echo "ERROR: $d is missing after unpacking"; exit 1; }
 done
 
@@ -57,3 +59,5 @@ echo "Installed in $DEST. Stream addresses (put this server's public address in 
 echo "  A  /content/enctest/a_cmaf_clear/master.m3u8"
 echo "  B  /content/enctest/b_cmaf_aes128/master.m3u8"
 echo "  D  /content/enctest/d_ts_aes128/master.m3u8"
+echo "  A2 /content/enctest/a2_cmaf_split_clear/master.m3u8"
+echo "  B2 /content/enctest/b2_cmaf_split_aes128/master.m3u8"
