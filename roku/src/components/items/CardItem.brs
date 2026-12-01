@@ -54,12 +54,12 @@ sub render()
         ' title over the bottom of the picture
         m.strip.visible = true
         m.strip.width = w
-        m.strip.height = 64
-        m.strip.translation = [0, h - 64]
+        m.strip.height = 52
+        m.strip.translation = [0, h - 52]
         m.caption.visible = true
-        m.caption.width = w - 40
-        m.caption.height = 64
-        m.caption.translation = [20, h - 64]
+        m.caption.width = w - 32
+        m.caption.height = 52
+        m.caption.translation = [16, h - 52]
         m.caption.text = c.title
     else if captionH > 0 then
         m.strip.visible = false

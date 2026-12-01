@@ -166,7 +166,13 @@ function LoadPlayback(req as object, cfg as object) as object
     end if
 
     data = { url: url, title: title, live: (ctype = "channel"), type: ctype, id: id, number: 0, logo: "", now: "", nxt: "",
-             startAt: Int2(req.startAt), nextEpisodeId: 0, nextTitle: "", seriesId: 0 }
+             startAt: Int2(req.startAt), nextEpisodeId: 0, nextTitle: "", seriesId: 0, introStart: -1, introEnd: -1, creditsStart: -1 }
+    if ctype <> "channel" then
+        mk = PlaybackMarkers(c.markers)
+        data.introStart = mk.introStart
+        data.introEnd = mk.introEnd
+        data.creditsStart = mk.creditsStart
+    end if
     if ctype = "channel" then
         data.number = Int2(c.channel_number)
         data.logo = AbsUrl(c.logo_url, cfg.apiBase)
@@ -178,6 +184,7 @@ function LoadPlayback(req as object, cfg as object) as object
         if IsAA(c.next_episode) and Str2(c.next_episode.stream_url) <> "" then
             data.nextEpisodeId = Int2(c.next_episode.id)
             data.nextTitle = Str2(c.next_episode.title)
+            if data.nextTitle = "" then data.nextTitle = "Episode " + Str2(c.next_episode.episode_number)
         end if
     end if
     return { ok: true, status: 200, code: "", message: "", data: data }

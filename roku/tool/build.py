@@ -79,6 +79,21 @@ def main():
         logo_src = brand_dir / 'logo.png'
     fit(Image.open(logo_src).convert('RGBA'), (720, 240)).save(images / 'logo.png')
 
+    # Shade laid over backdrops: solid at the left (where the text is) and along the bottom
+    # (where the rows are), clear at the top right so the picture shows. Drawn small and
+    # stretched by the app; a smooth gradient loses nothing.
+    r, g, b, _ = hex_rgb(background)
+    gw, gh = 480, 270
+    shade = Image.new('RGBA', (gw, gh))
+    px = shade.load()
+    for y in range(gh):
+        for x in range(gw):
+            left = max(0.0, 1.0 - x / (gw * 0.72)) ** 1.25      # 1 at the left edge, 0 past ~70%
+            low = max(0.0, (y / gh - 0.34) / 0.34)                # 0 above a third down, 1 from two thirds
+            a = max(0.94 * left, min(1.0, low) * 0.96, 0.18)
+            px[x, y] = (r, g, b, int(255 * min(1.0, a)))
+    shade.save(images / 'shade.png')
+
     icon = Image.open(brand_dir / 'icon.png').convert('RGBA')
     on_canvas((540, 405), hex_rgb(icon_bg), icon, (405, 405)).save(images / 'icon_focus_fhd.png')
     on_canvas((290, 218), hex_rgb(icon_bg), icon, (218, 218)).save(images / 'icon_focus_hd.png')

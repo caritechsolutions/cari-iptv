@@ -18,6 +18,7 @@
     <children>
         <Rectangle id="bg" width="1920" height="1080" />
         <Poster id="backdrop" width="1920" height="1080" loadDisplayMode="scaleToZoom" loadWidth="1280" loadHeight="720" />
+        <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
         <Rectangle id="veil" width="1920" height="1080" />
 
         <Rectangle id="posterPlate" translation="[90, 110]" width="300" height="450" />

@@ -12,7 +12,7 @@ sub init()
     m.keys = m.top.findNode("keys")
 
     m.top.findNode("bg").color = HexColor(m.cfg.background)
-    m.top.findNode("veil").color = HexColor(m.cfg.background, "CC")
+    m.top.findNode("veil").color = HexColor(m.cfg.background, "73")
     m.top.findNode("posterPlate").color = HexColor(m.cfg.surface)
     m.meta.color = HexColor(m.cfg.primary)
 

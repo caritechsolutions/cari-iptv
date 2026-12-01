@@ -18,6 +18,9 @@
     <script type="text/brightscript" uri="pkg:/components/screens/HomeScreen.brs" />
     <children>
         <Poster id="backdrop" width="1920" height="1080" opacity="0.0" loadDisplayMode="scaleToZoom" loadWidth="1280" loadHeight="720" />
+        <!-- shade: keeps the text and the rows readable over the picture -->
+        <Poster id="shade" uri="pkg:/images/shade.png" width="1920" height="1080" />
+        <!-- extra dimming when the picture is only a backdrop, lifted for the slideshow -->
         <Rectangle id="veil" width="1920" height="1080" />
 
         <Poster id="logo" uri="pkg:/images/logo.png" width="240" height="80" translation="[90, 44]" loadDisplayMode="scaleToFit" />
@@ -57,5 +60,6 @@
         </Group>
 
         <Timer id="backdropTimer" repeat="false" duration="0.35" />
+        <Timer id="slideTimer" repeat="false" duration="6" />
     </children>
 </component>

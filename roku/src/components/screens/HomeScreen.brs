@@ -15,8 +15,10 @@ sub init()
     m.signOut = m.top.findNode("signOut")
     m.backdropTimer = m.top.findNode("backdropTimer")
 
-    ' dark wash over the backdrop picture so text stays readable
-    m.top.findNode("veil").color = HexColor(m.cfg.background, "B3")
+    m.veil = m.top.findNode("veil")
+    m.veil.color = HexColor(m.cfg.background, "99")
+    m.slideTimer = m.top.findNode("slideTimer")
+    m.slideTimer.observeField("fire", "onSlide")
     m.meta.color = HexColor(m.cfg.primary)
 
     SetupRowList(m.rows, m.cfg)
@@ -120,6 +122,8 @@ sub openPage(index as integer)
     e = m.entries[index]
     if e.pageType <> "live_tv" then m.top.guideVisible = false
 
+    m.slideTimer.control = "stop"
+    m.veil.visible = true
     m.rows.visible = false
     m.guide.visible = false
     m.search.visible = false
@@ -242,6 +246,7 @@ sub showRows(rows as object, note as string)
     m.rows.visible = true
     m.details.visible = true
     showDetails(at[0], at[1])
+    armSlideshow(at[0])
     ' (not while another screen is on top of this one: it has the remote)
     if m.top.visible and (m.area = "rows" or m.wantRows = true) then focusRows()
     m.wantRows = false
@@ -279,6 +284,31 @@ sub onItemFocused()
     f = m.rows.rowItemFocused
     if f = invalid or f.Count() < 2 then return
     showDetails(f[0], f[1])
+    armSlideshow(f[0])
+end sub
+
+' ---------- slideshow (hero rows) ----------
+' While a hero row is the focused row, its picture fills the screen and it moves on to the
+' next title by itself. Any move by the viewer restarts the wait.
+sub armSlideshow(row as integer)
+    m.slideTimer.control = "stop"
+    isHero = (row >= 0 and row < m.pageRows.Count() and m.pageRows[row].style = "hero")
+    m.veil.visible = not isHero
+    if not isHero then return
+    r = m.pageRows[row]
+    if r.auto <> true or r.items.Count() < 2 then return
+    m.slideTimer.duration = r.interval
+    m.slideTimer.control = "start"
+end sub
+
+sub onSlide()
+    if not m.top.visible or not m.rows.visible then return
+    f = m.rows.rowItemFocused
+    if f = invalid or f.Count() < 2 then return
+    row = f[0]
+    if row < 0 or row >= m.pageRows.Count() or m.pageRows[row].style <> "hero" then return
+    nextCol = (f[1] + 1) mod m.pageRows[row].items.Count()
+    m.rows.jumpToRowItem = [row, nextCol]    ' fires onItemFocused, which shows it and re-arms the timer
 end sub
 
 sub showDetails(row as integer, col as integer)

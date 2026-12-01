@@ -139,7 +139,15 @@ function RowsFromLayout(layout as dynamic, ctx as object) as object
             if items.Count() > 0 then
                 title = Str2(s.title)
                 if title = "" and style = "hero" then title = "Featured"
-                rows.Push({ title: title, style: style, items: items })
+                row = { title: title, style: style, items: items, auto: false, interval: 0 }
+                if style = "hero" then
+                    ' slideshow: on unless the admin switched auto-rotate off
+                    row.auto = (settings.auto_rotate = invalid or Truthy(settings.auto_rotate))
+                    row.interval = Int2(settings.interval)
+                    if row.interval < 3 then row.interval = 6
+                    if row.interval > 60 then row.interval = 60
+                end if
+                rows.Push(row)
             end if
         end if
     end for
@@ -502,4 +510,23 @@ function SeriesDetails(c as object, progMap as dynamic, resumeEpisodeId as integ
         if resume <> invalid then d.playLabel = "Resume S" + target.season.ToStr() + " E" + target.number.ToStr()
     end if
     return d
+end function
+
+' Content markers ([{marker_type, position_seconds}]) -> the points the player acts on.
+' -1 means "not set". The intro is only offered when both ends are set and in order.
+function PlaybackMarkers(markers as dynamic) as object
+    out = { introStart: -1, introEnd: -1, creditsStart: -1 }
+    if not IsArr(markers) then return out
+    for each mk in markers
+        kind = Str2(mk.marker_type)
+        at = Int(Val(Str2(mk.position_seconds)))
+        if kind = "intro_start" then out.introStart = at
+        if kind = "intro_end" then out.introEnd = at
+        if kind = "credits_start" then out.creditsStart = at
+    end for
+    if out.introStart < 0 or out.introEnd <= out.introStart then
+        out.introStart = -1
+        out.introEnd = -1
+    end if
+    return out
 end function

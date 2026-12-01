@@ -68,6 +68,7 @@ sub main()
     check("content_row poster", rows[1].style = "poster" and rows[1].title = "New Movies" and rows[1].items[0].image = "https://tv.example/uploads/vod/3/p.webp")
     check("content_row backdrop style", rows[2].style = "backdrop")
     check("channel_row", rows[3].style = "channel" and rows[3].items.Count() = 2 and rows[3].items[1].title = "NCN")
+    check("hero row carries slideshow settings", rows[0].auto = true and rows[0].interval = 6 and rows[1].auto = false)
     check("no layout -> no rows", RowsFromLayout(invalid, ctx).Count() = 0)
 
     ' ---- channels by category
@@ -169,6 +170,14 @@ sub main()
     sd0 = SeriesDetails(srec, invalid, 0, false, ctx)
     check("series details: fresh show starts at the first episode", sd0.playEpisodeId = 70 and sd0.playLabel = "Play S1 E1" and sd0.resumeAt = 0)
     check("nav adds My List and Search when missing", def.Count() = 7 and def[4].pageType = "watchlist" and def[5].pageType = "search" and def[6].pageType = "settings")
+
+    ' ---- intro / credits markers
+    pm = PlaybackMarkers(ParseJson("[{""marker_type"":""intro_start"",""position_seconds"":""12.00""},{""marker_type"":""intro_end"",""position_seconds"":95.5},{""marker_type"":""credits_start"",""position_seconds"":2500},{""marker_type"":""ad_cue"",""position_seconds"":600}]"))
+    check("markers read", pm.introStart = 12 and pm.introEnd = 95 and pm.creditsStart = 2500)
+    pm2 = PlaybackMarkers(ParseJson("[{""marker_type"":""intro_start"",""position_seconds"":0},{""marker_type"":""intro_end"",""position_seconds"":60}]"))
+    check("intro may start at zero", pm2.introStart = 0 and pm2.introEnd = 60 and pm2.creditsStart = -1)
+    pm3 = PlaybackMarkers(ParseJson("[{""marker_type"":""intro_end"",""position_seconds"":60}]"))
+    check("half an intro is no intro", pm3.introStart = -1 and pm3.introEnd = -1 and PlaybackMarkers(invalid).creditsStart = -1)
 
     print ""
     print m.pass.ToStr() + " passed, " + m.fail.ToStr() + " failed"
