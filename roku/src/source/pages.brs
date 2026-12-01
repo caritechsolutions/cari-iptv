@@ -35,8 +35,7 @@ function LoadPage(req as object, cfg as object) as object
     if layoutRes <> invalid then
         if layoutRes.code = "UNAUTHORIZED" or layoutRes.code = "NETWORK" then return layoutRes
         if layoutRes.ok then
-            rows = RowsFromLayout(layoutRes.data, ctx)
-            InsertContinueWatching(rows, layoutRes.data, ctx, cfg)
+            rows = ResolvePendingRows(RowsFromLayout(layoutRes.data, ctx), pageType, ctx, cfg)
         end if
     end if
 
@@ -72,6 +71,16 @@ function LoadPage(req as object, cfg as object) as object
             AddRow(rows, "Top Rated", "poster", ItemsFromList(kind, r.data, ctx))
             r = ApiCall({ path: "/" + pageType + "?sort=title&limit=200" }, cfg)
             AddRow(rows, "A to Z", "poster", ItemsFromList(kind, r.data, ctx))
+        else if pageType = "category" then
+            cid = Int2(req.categoryId).ToStr()
+            r = ApiCall({ path: "/movies?sort=latest&limit=100&category_id=" + cid }, cfg)
+            if not r.ok and (r.code = "UNAUTHORIZED" or r.code = "NETWORK") then return r
+            label = Str2(req.categoryTitle)
+            if label <> "" then label = label + "  ·  "
+            AddRow(rows, label + "Movies", "poster", ItemsFromList("movie", r.data, ctx))
+            r = ApiCall({ path: "/series?sort=latest&limit=100&category_id=" + cid }, cfg)
+            AddRow(rows, label + "TV Shows", "poster", ItemsFromList("series", r.data, ctx))
+            if rows.Count() = 0 then note = "Nothing in this category yet."
         else if pageType = "watchlist" then
             w = ApiCall({ path: "/auth/watchlist" }, cfg)
             if not w.ok then return w
@@ -91,36 +100,43 @@ function LoadPage(req as object, cfg as object) as object
     return { ok: true, status: 200, data: { rows: rows, note: note }, code: "", message: "" }
 end function
 
-' A "Continue Watching" section in a layout is filled per viewer, in the section's place
-sub InsertContinueWatching(rows as object, layout as dynamic, ctx as object, cfg as object)
-    if not IsAA(layout) or not IsArr(layout.sections) then return
-    position = 0      ' rows drawn before the section
-    found = false
-    title = "Continue Watching"
-    for each s in layout.sections
-        stype = Str2(s.section_type)
-        if stype = "continue_watching" then
-            found = true
-            if Str2(s.title) <> "" then title = Str2(s.title)
-            exit for
+' Fill the per-viewer sections of a layout (continue watching, categories, recommendations)
+' in the places the layout put them. Each kind of data is fetched once.
+function ResolvePendingRows(rows as object, pageType as string, ctx as object, cfg as object) as object
+    out = []
+    recs = invalid
+    for each r in rows
+        if r.pending = invalid then
+            out.Push(r)
+        else if r.pending = "continue" then
+            path = "/auth/continue-watching"
+            if pageType = "movies" then path = path + "?type=movie"
+            if pageType = "series" then path = path + "?type=series"
+            res = ApiCall({ path: path }, cfg)
+            title = r.title
+            if title = "" then title = "Continue Watching"
+            AddRow(out, title, "backdrop", ContinueItems(res.data, ctx))
+        else if r.pending = "categories" then
+            res = ApiCall({ path: "/categories" }, cfg)
+            title = r.title
+            if title = "" then title = "Categories"
+            AddRow(out, title, "tile", CategoryItems(res.data))
+        else
+            if recs = invalid then
+                path = "/recommendations"
+                if pageType = "movies" then path = path + "?type=movie"
+                if pageType = "series" then path = path + "?type=series"
+                res = ApiCall({ path: path }, cfg)
+                recs = []
+                if IsArr(res.data) then recs = res.data
+            end if
+            for each rr in RecommendationRows(recs, r.pending, r.style, r.limit, ctx)
+                out.Push(rr)
+            end for
         end if
-        if IsArr(s.items) and s.items.Count() > 0 and (stype = "hero_slideshow" or stype = "content_row" or stype = "channel_row" or stype = "channel_grid" or stype = "spotlight") then position = position + 1
     end for
-    if not found then return
-    r = ApiCall({ path: "/auth/continue-watching" }, cfg)
-    items = ContinueItems(r.data, ctx)
-    if items.Count() = 0 then return
-    if position > rows.Count() then position = rows.Count()
-    ' insert at `position`
-    tail = []
-    while rows.Count() > position
-        tail.Unshift(rows.Pop())
-    end while
-    rows.Push({ title: title, style: "backdrop", items: items })
-    for each t in tail
-        rows.Push(t)
-    end for
-end sub
+    return out
+end function
 
 ' Stream for one item, fetched fresh at play time.
 ' req = { type: "movie"|"episode"|"channel", id, startAt (seconds), zap: +1|-1 (channels), ent }

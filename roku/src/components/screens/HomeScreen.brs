@@ -58,6 +58,7 @@ sub init()
     m.hero = invalid
     m.heroIndex = 0
     m.heroCursor = 0
+    m.sub = invalid      ' a category opened from a tile: { id, title }
     m.meta.color = HexColor(m.cfg.primary)
 
     SetupRowList(m.rows, m.cfg)
@@ -164,6 +165,7 @@ sub openPage(index as integer)
 
     hideHeroParts()
     m.hero = invalid
+    m.sub = invalid
     m.rows.visible = false
     m.guide.visible = false
     m.search.visible = false
@@ -228,7 +230,7 @@ sub onPage(event as object)
         m.note.visible = true
         return
     end if
-    m.cache[parts[1]] = { rows: res.data.rows, note: res.data.note, stamp: NowSeconds() }
+    if parts[1] <> "sub" then m.cache[parts[1]] = { rows: res.data.rows, note: res.data.note, stamp: NowSeconds() }
     showRows(res.data.rows, res.data.note)
 end sub
 
@@ -336,6 +338,7 @@ end sub
 ' other pages reload when next opened; the page on screen reloads in place.
 function refresh() as boolean
     m.cache = {}
+    if m.sub <> invalid then return true    ' a category is open: leave it be
     if m.page < 0 or m.page >= m.entries.Count() then return true
     kind = m.entries[m.page].pageType
     if kind = "settings" or kind = "live_tv" or kind = "search" then return true
@@ -545,7 +548,21 @@ sub onItemSelected()
     s = m.rows.rowItemSelected
     if s = invalid or s.Count() < 2 then return
     it = itemAt(s[0], s[1])
-    if it <> invalid then m.top.playRequest = it
+    if it = invalid then return
+    if it.type = "category" then
+        openCategory(it)
+    else
+        m.top.playRequest = it
+    end if
+end sub
+
+' A category tile: its movies and shows, shown in place of the page; Back returns
+sub openCategory(it as object)
+    m.sub = { id: it.id, title: it.title }
+    m.slideTimer.control = "stop"
+    m.loadSeq = m.loadSeq + 1
+    m.area = "rows"
+    RunApi({ op: "page", tag: m.loadSeq.ToStr() + ":sub", pageType: "category", categoryId: it.id, categoryTitle: it.title, ent: m.ent }, "onPage")
 end sub
 
 ' ---------- settings ----------
@@ -679,6 +696,14 @@ function onKeyEvent(key as string, press as boolean) as boolean
             return true
         end if
         return false
+    end if
+
+    ' out of a category: back to the page it was opened from
+    if m.area = "rows" and key = "back" and m.sub <> invalid then
+        m.sub = invalid
+        m.wantRows = true
+        openPage(m.page)
+        return true
     end if
 
     ' from the rows: Up at the top row goes to the billboard when the page has one

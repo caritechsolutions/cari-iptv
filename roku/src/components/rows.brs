@@ -6,6 +6,8 @@ function CardSize(style as string) as object
     if style = "backdrop" then return [400, 273]
     if style = "channel" then return [280, 202]
     if style = "person" then return [200, 292]
+    if style = "banner" then return [1180, 330]
+    if style = "tile" then return [320, 150]
     return [220, 330]
 end function
 

@@ -109,10 +109,14 @@ end function
 function RowsFromLayout(layout as dynamic, ctx as object) as object
     rows = []
     if not IsAA(layout) or not IsArr(layout.sections) then return rows
+    ' sections filled per viewer: left as a marker here, replaced by ResolvePendingRows
+    perViewer = { continue_watching: "continue", category_grid: "categories", recommended_for_you: "for_you",
+                  because_you_watched: "because_watched", trending_now: "trending", top_picks: "top_picks", hidden_gems: "hidden_gems" }
     for each s in layout.sections
         stype = Str2(s.section_type)
         settings = s.settings
         if not IsAA(settings) then settings = {}
+        title = Str2(s.title)
         style = ""
         if stype = "hero_slideshow" then
             style = "hero"
@@ -126,7 +130,17 @@ function RowsFromLayout(layout as dynamic, ctx as object) as object
         else if stype = "spotlight" then
             style = "backdrop"
         end if
-        if style <> "" and IsArr(s.items) then
+
+        if perViewer.DoesExist(stype) then
+            cardStyle = "poster"
+            if Str2(settings.card_style) = "backdrop" then cardStyle = "backdrop"
+            limit = Int2(settings.max_items)
+            if limit <= 0 then limit = 15
+            rows.Push({ pending: perViewer[stype], title: title, style: cardStyle, limit: limit, items: [] })
+        else if stype = "banner" then
+            banner = BannerItem(settings, ctx)
+            if banner <> invalid then rows.Push({ title: title, style: "banner", items: [banner], auto: false, interval: 0 })
+        else if style <> "" and IsArr(s.items) then
             items = []
             for each li in s.items
                 it = MakeItem(Str2(li.content_type), li.content, ctx)
@@ -137,7 +151,6 @@ function RowsFromLayout(layout as dynamic, ctx as object) as object
                 end if
             end for
             if items.Count() > 0 then
-                title = Str2(s.title)
                 if title = "" and style = "hero" then title = "Featured"
                 row = { title: title, style: style, items: items, auto: false, interval: 0 }
                 if style = "hero" then
@@ -149,6 +162,82 @@ function RowsFromLayout(layout as dynamic, ctx as object) as object
                 end if
                 rows.Push(row)
             end if
+        end if
+    end for
+    return rows
+end function
+
+' A promo banner section: one wide picture. Its link opens a title when it points at one
+' ("/watch/movie/12", "/series/5", or link_type + an id); web addresses cannot open on a TV.
+function BannerItem(settings as object, ctx as object) as dynamic
+    image = AbsUrl(settings.image_url, ctx.base)
+    if image = "" then return invalid
+    item = { type: "custom", id: 0, title: "", subtitle: "", image: image, backdrop: image, synopsis: "", streamUrl: "", locked: false, progress: 0, resumeEpisodeId: 0 }
+    link = Str2(settings.link_url)
+    kind = LCase(Str2(settings.link_type))
+    ' the id is the last run of digits in the link
+    digits = ""
+    for i = Len(link) to 1 step -1
+        ch = Mid(link, i, 1)
+        if ch >= "0" and ch <= "9" then
+            digits = ch + digits
+        else if digits <> "" then
+            exit for
+        end if
+    end for
+    id = Val(digits, 10)
+    low = LCase(link)
+    if kind <> "movie" and kind <> "series" and kind <> "channel" then
+        kind = ""
+        if Instr(1, low, "movie") > 0 then kind = "movie"
+        if Instr(1, low, "series") > 0 then kind = "series"
+        if Instr(1, low, "channel") > 0 or Instr(1, low, "live") > 0 then kind = "channel"
+    end if
+    if kind <> "" and id > 0 then
+        item.type = kind
+        item.id = id
+    end if
+    return item
+end function
+
+' Category tiles (the "Browse by category" section)
+function CategoryItems(list as dynamic) as object
+    out = []
+    if not IsArr(list) then return out
+    for each c in list
+        name = Str2(c.name)
+        kind = LCase(Str2(c.type))
+        ' live categories belong to the guide; tiles lead to movies and shows
+        if name <> "" and kind <> "live" then
+            out.Push({ type: "category", id: Int2(c.id), title: name, subtitle: "", image: "", backdrop: "", synopsis: "", streamUrl: "", locked: false, progress: 0, resumeEpisodeId: 0 })
+        end if
+    end for
+    return out
+end function
+
+' /recommendations -> the rows of one kind ("for_you", "trending" ...), capped at `limit` cards
+function RecommendationRows(sets as dynamic, setType as string, style as string, limit as integer, ctx as object) as object
+    rows = []
+    if not IsArr(sets) then return rows
+    for each st in sets
+        if Str2(st.set_type) = setType and IsArr(st.items) then
+            items = []
+            for each c in st.items
+                if items.Count() < limit then
+                    it = MakeItem(Str2(c.content_type), c, ctx)
+                    if it <> invalid then
+                        if style = "backdrop" and it.backdrop <> "" then it.image = it.backdrop
+                        if Int2(c.match_percent) > 0 then
+                            badge = Int2(c.match_percent).ToStr() + "% match"
+                            if it.subtitle <> "" then it.subtitle = badge + "  ·  " + it.subtitle else it.subtitle = badge
+                        end if
+                        items.Push(it)
+                    end if
+                end if
+            end for
+            title = Str2(st.title)
+            if title = "" then title = "Recommended"
+            AddRow(rows, title, style, items)
         end if
     end for
     return rows

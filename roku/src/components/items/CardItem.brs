@@ -40,6 +40,14 @@ sub render()
     m.fallback.height = artH
     m.fallback.translation = [12, 0]
     m.fallback.text = c.title
+    if style = "tile" then
+        ' a category: just its name, larger, on a brand-tinted plate
+        m.plate.color = HexColor(m.cfg.primary, "59")
+        m.fallback.color = "0xFFFFFFFF"
+    else
+        m.plate.color = HexColor(m.cfg.surface)
+        m.fallback.color = "0xFFFFFF99"
+    end if
 
     if style = "channel" then
         ' logos keep their shape, with breathing room on the plate
