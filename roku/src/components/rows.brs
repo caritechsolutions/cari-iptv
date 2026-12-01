@@ -5,6 +5,7 @@ function CardSize(style as string) as object
     if style = "hero" then return [400, 225]
     if style = "backdrop" then return [400, 273]
     if style = "channel" then return [280, 202]
+    if style = "person" then return [200, 292]
     return [220, 330]
 end function
 

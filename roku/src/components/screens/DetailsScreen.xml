@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- A movie or a TV show: artwork, description, Play / Resume, My List, and the episodes. -->
+<!-- One title or person: a movie or TV show (Play / Resume, My List, episodes, cast), a guide
+     programme (extra information, cast, Watch), or a cast member (what else they are in). -->
 <component name="DetailsScreen" extends="Group">
     <interface>
         <!-- from the "details" task (model.brs MovieDetails / SeriesDetails) -->
@@ -9,6 +10,8 @@
         <field id="playRequest" type="assocarray" alwaysNotify="true" />
         <!-- set when My List changed, so the rows behind can refresh -->
         <field id="listChanged" type="boolean" value="false" alwaysNotify="true" />
+        <!-- a card other than an episode was chosen: a cast member, or a title on a person's page -->
+        <field id="openRequest" type="assocarray" alwaysNotify="true" />
         <function name="takeFocus" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />

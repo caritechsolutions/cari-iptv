@@ -245,6 +245,33 @@ function LoadDetails(req as object, cfg as object) as object
     return { ok: true, status: 200, code: "", message: "", data: d }
 end function
 
+' A cast member: what else they are in on this service
+function LoadPerson(req as object, cfg as object) as object
+    ctx = { base: cfg.apiBase, ent: req.ent, adult: false }
+    if IsAA(req.ent) then ctx.adult = Truthy(req.ent.adult_enabled)
+    r = ApiCall({ path: "/person/" + Int2(req.id).ToStr() }, cfg)
+    if not r.ok then return r
+    d = PersonDetails(r.data, ctx)
+    if d = invalid then return { ok: false, status: 404, code: "NOT_FOUND", message: "No information about this person yet." }
+    return { ok: true, status: 200, code: "", message: "", data: d }
+end function
+
+' A programme in the guide, with the extra information the service has collected for its
+' title (poster, description, cast). Without any, the guide's own details are shown.
+' req.programme = { title, desc, start, dur, channelId, channelTitle, locked }
+function LoadProgramme(req as object, cfg as object) as object
+    ctx = { base: cfg.apiBase, ent: req.ent, adult: true }
+    p = req.programme
+    if not IsAA(p) then return { ok: false, status: 400, code: "BAD_REQUEST", message: "Nothing to show." }
+    xfer = CreateObject("roUrlTransfer")
+    path = "/epg/programme-info?title=" + xfer.Escape(Str2(p.title))
+    if Str2(p.desc) <> "" then path = path + "&description=" + xfer.Escape(Left(Str2(p.desc), 300))
+    if Int2(p.channelId) > 0 then path = path + "&channel_id=" + Int2(p.channelId).ToStr()
+    r = ApiCall({ path: path }, cfg)
+    if not r.ok and (r.code = "UNAUTHORIZED" or r.code = "NETWORK") then return r
+    return { ok: true, status: 200, code: "", message: "", data: ProgrammeDetails(r.data, p, ctx) }
+end function
+
 function LoadSearch(req as object, cfg as object) as object
     ctx = { base: cfg.apiBase, ent: req.ent, adult: false }
     if IsAA(req.ent) then ctx.adult = Truthy(req.ent.adult_enabled)

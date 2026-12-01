@@ -57,22 +57,21 @@ sub onData()
         end if
     end if
 
-    ' episodes, one row per season
+    ' rows under the buttons: seasons of episodes, the cast, a person's titles
     m.rows = []
-    for each sn in d.seasons
-        m.rows.Push({ title: sn.title, style: "backdrop", items: sn.episodes })
-    end for
+    if d.rows <> invalid then m.rows = d.rows
     if m.rows.Count() > 0 then
         keep = m.episodes.rowItemFocused
         FillRowList(m.episodes, m.rows)
         at = [0, 0]
         if sameTitle and keep <> invalid and keep.Count() = 2 and RowItemAt(m.rows, keep[0], keep[1]) <> invalid then
             at = [keep[0], keep[1]]
-        else
+        else if d.type = "series" then
             ' open on the episode the Play button would start
             for r = 0 to m.rows.Count() - 1
                 for c = 0 to m.rows[r].items.Count() - 1
-                    if m.rows[r].items[c].id = d.playEpisodeId then at = [r, c]
+                    it = m.rows[r].items[c]
+                    if it.type = "episode" and it.id = d.playEpisodeId then at = [r, c]
                 end for
             end for
         end if
@@ -88,29 +87,41 @@ sub onData()
         m.area = "buttons"
     end if
     buildButtons()
+    ' a page with no buttons (a cast member) starts in its rows
+    if m.buttons.Count() = 0 and m.rows.Count() > 0 then m.area = "episodes"
 end sub
 
 sub buildButtons()
     d = m.d
     defs = []
-    if d.locked then
-        defs.Push({ name: "locked", label: "Subscription needed" })
-    else if not d.hasStream then
-        defs.Push({ name: "none", label: "Coming soon" })
-    else if d.type = "movie" then
-        if d.resumeAt > 0 then
-            defs.Push({ name: "resume", label: "Resume from " + ClockTime(d.resumeAt) })
-            defs.Push({ name: "restart", label: "Start from the beginning" })
+    if d.type = "person" then
+        ' nothing to press: the page is the list of what they are in
+    else if d.type = "programme" then
+        if d.locked then
+            defs.Push({ name: "locked", label: "Subscription needed" })
         else
-            defs.Push({ name: "play", label: "Play" })
+            defs.Push({ name: "watch", label: d.playLabel })
         end if
     else
-        defs.Push({ name: "resume", label: d.playLabel })
-    end if
-    if d.inList then
-        defs.Push({ name: "list", label: "Remove from My List" })
-    else
-        defs.Push({ name: "list", label: "Add to My List" })
+        if d.locked then
+            defs.Push({ name: "locked", label: "Subscription needed" })
+        else if not d.hasStream then
+            defs.Push({ name: "none", label: "Coming soon" })
+        else if d.type = "movie" then
+            if d.resumeAt > 0 then
+                defs.Push({ name: "resume", label: "Resume from " + ClockTime(d.resumeAt) })
+                defs.Push({ name: "restart", label: "Start from the beginning" })
+            else
+                defs.Push({ name: "play", label: "Play" })
+            end if
+        else
+            defs.Push({ name: "resume", label: d.playLabel })
+        end if
+        if d.inList then
+            defs.Push({ name: "list", label: "Remove from My List" })
+        else
+            defs.Push({ name: "list", label: "Add to My List" })
+        end if
     end if
 
     m.buttonsGroup.removeChildrenIndex(m.buttonsGroup.getChildCount(), 0)
@@ -155,25 +166,37 @@ sub paint()
     m.episodes.drawFocusFeedback = (m.area = "episodes")
 end sub
 
-' ---------- episodes ----------
+' ---------- rows ----------
 sub onEpisodeFocused()
     if m.area <> "episodes" then return
     f = m.episodes.rowItemFocused
     if f = invalid or f.Count() < 2 then return
-    ep = RowItemAt(m.rows, f[0], f[1])
-    if ep = invalid then return
-    line = "Season " + ep.season.ToStr() + ", episode " + ep.title
-    if ep.runtime > 0 then line = line + "  ·  " + ep.runtime.ToStr() + " min"
-    m.meta.text = line
-    m.synopsis.text = ep.synopsis
+    it = RowItemAt(m.rows, f[0], f[1])
+    if it = invalid then return
+    if it.type = "episode" then
+        line = "Season " + it.season.ToStr() + ", episode " + it.title
+        if it.runtime > 0 then line = line + "  ·  " + it.runtime.ToStr() + " min"
+        m.meta.text = line
+        m.synopsis.text = it.synopsis
+    else
+        ' a cast member, or a title on a person's page: name and role on the highlighted line
+        line = it.title
+        if it.subtitle <> invalid and it.subtitle <> "" then line = line + "  ·  " + it.subtitle
+        m.meta.text = line
+        if m.d <> invalid then m.synopsis.text = m.d.synopsis
+    end if
 end sub
 
 sub onEpisodeSelected()
     s = m.episodes.rowItemSelected
     if s = invalid or s.Count() < 2 then return
-    ep = RowItemAt(m.rows, s[0], s[1])
-    if ep = invalid then return
-    m.top.playRequest = { type: "episode", id: ep.id, startAt: ep.resumeAt, locked: m.d.locked, title: m.d.title }
+    it = RowItemAt(m.rows, s[0], s[1])
+    if it = invalid then return
+    if it.type = "episode" then
+        m.top.playRequest = { type: "episode", id: it.id, startAt: it.resumeAt, locked: m.d.locked, title: m.d.title }
+    else if it.id > 0 then
+        m.top.openRequest = it
+    end if
 end sub
 
 ' ---------- actions ----------
@@ -183,6 +206,9 @@ sub activate()
     d = m.d
     if b.name = "locked" then
         m.top.playRequest = { type: d.type, id: d.id, startAt: 0, locked: true, title: d.title }
+    else if b.name = "watch" then
+        ' a guide programme: tune its channel
+        m.top.playRequest = { type: "channel", id: d.id, startAt: 0, locked: false, title: d.title }
     else if b.name = "play" or b.name = "restart" or b.name = "resume" then
         startAt = 0
         if b.name = "resume" then startAt = d.resumeAt
@@ -208,6 +234,9 @@ end sub
 function takeFocus() as boolean
     if m.area = "episodes" and m.episodes.visible then
         m.episodes.setFocus(true)
+        paint()
+        onEpisodeFocused()
+        return true
     else
         m.area = "buttons"
         m.keys.setFocus(true)
@@ -254,7 +283,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return false     ' Back closes this screen (handled by the scene)
     end if
 
-    ' in the episode rows: Up at the top row, or Back, returns to the buttons
+    ' in the rows: Up at the top row, or Back, returns to the buttons (or, on a page
+    ' without buttons, Back closes it)
+    if m.buttons.Count() = 0 then return false
     if key = "up" or key = "back" then
         m.area = "buttons"
         m.keys.setFocus(true)

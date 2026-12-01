@@ -182,6 +182,26 @@ sub main()
     pm3 = PlaybackMarkers(ParseJson("[{""marker_type"":""intro_end"",""position_seconds"":60}]"))
     check("half an intro is no intro", pm3.introStart = -1 and pm3.introEnd = -1 and PlaybackMarkers(invalid).creditsStart = -1)
 
+    ' ---- cast, people, programme information
+    castJ = ParseJson("[{""name"":""Al Pacino"",""character_name"":""Vincent Hanna"",""role"":""actor"",""profile_image"":""/uploads/cast/1.webp"",""profile_url"":""https://img/1.jpg"",""tmdb_person_id"":1158},{""name"":""Michael Mann"",""role"":""director"",""profile_url"":""https://img/2.jpg"",""tmdb_person_id"":""638""},{""name"":""Extra""},{""name"":""""}]")
+    ci = CastItems(castJ, ctx)
+    check("cast cards", ci.Count() = 3 and ci[0].type = "person" and ci[0].id = 1158 and ci[0].subtitle = "as Vincent Hanna" and ci[0].image = "https://tv.example/uploads/cast/1.webp" and ci[1].subtitle = "Director" and ci[1].image = "https://img/2.jpg" and ci[1].id = 638 and ci[2].id = 0)
+    check("movie details list the cast", md.rows.Count() = 1 and md.rows[0].title = "Cast" and md.rows[0].style = "person")
+    check("series details: seasons then cast rows; episodes typed", sd.rows.Count() = 2 and sd.rows[0].style = "backdrop" and sd.rows[0].items[0].type = "episode" and sd0.rows.Count() = 2)
+
+    pj = ParseJson("{""name"":""Al Pacino"",""profile_url"":""https://img/1.jpg"",""tmdb_person_id"":1158,""movies"":[{""id"":3,""title"":""Heat"",""poster_url"":""/p.webp"",""year"":1995,""character_name"":""Vincent Hanna""},{""id"":3,""title"":""Heat"",""poster_url"":""/p.webp""}],""series"":[],""epg"":[{""title"":""Scarface"",""start_time"":""2026-11-30 20:00:00"",""channel_id"":12,""channel_name"":""BET"",""channel_logo"":""/l.webp"",""poster"":null}]}")
+    pd = PersonDetails(pj, ctx)
+    check("person page: titles de-duplicated, role shown", pd.type = "person" and pd.title = "Al Pacino" and pd.poster = "https://img/1.jpg" and pd.rows[0].title = "Movies" and pd.rows[0].items.Count() = 1 and pd.rows[0].items[0].subtitle = "as Vincent Hanna" and pd.meta = "1 movie")
+    check("person page: coming up on TV tunes the channel", pd.rows.Count() = 2 and pd.rows[1].title = "Coming up on TV" and pd.rows[1].items[0].type = "channel" and pd.rows[1].items[0].id = 12 and pd.rows[1].items[0].image = "https://tv.example/l.webp" and Right(pd.rows[1].items[0].subtitle, 3) = "BET")
+    check("person page: unknown person", PersonDetails(ParseJson("{}"), ctx) = invalid)
+
+    prog = { title: "Scarface", desc: "From the guide.", start: t0, dur: 7200, channelId: 12, channelTitle: "BET", locked: false }
+    pi = ProgrammeDetails(ParseJson("{""match"":{""title"":""Scarface"",""overview"":""A Cuban refugee rises."",""year"":""1983"",""vote_average"":8.2,""genres"":[""Crime"","" Drama""],""directors"":[""Brian De Palma""],""poster"":""/uploads/epg/p.webp"",""backdrop"":""https://img/b.jpg"",""cast"":[{""name"":""Al Pacino"",""character_name"":""Tony Montana"",""profile_image"":""/c.webp"",""tmdb_person_id"":1158}]},""media_type"":""movie""}"), prog, ctx)
+    check("programme info: enriched", pi.enriched and pi.type = "programme" and pi.id = 12 and pi.synopsis = "A Cuban refugee rises." and pi.poster = "https://tv.example/uploads/epg/p.webp" and pi.director = "Brian De Palma" and pi.playLabel = "Watch BET" and pi.rows[0].items[0].id = 1158)
+    check("programme info: meta line", Instr(1, pi.meta, "BET  ·  1983  ·  Crime, Drama  ·  Rated 8.2") > 0)
+    pn = ProgrammeDetails(invalid, prog, ctx)
+    check("programme info: none cached keeps the guide's own details", not pn.enriched and pn.title = "Scarface" and pn.synopsis = "From the guide." and pn.rows.Count() = 0 and pn.poster = "")
+
     print ""
     print m.pass.ToStr() + " passed, " + m.fail.ToStr() + " failed"
 end sub

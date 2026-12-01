@@ -13,12 +13,18 @@
         <field id="playingId" type="integer" value="0" onChange="onPlaying" />
         <!-- move the highlight to this channel, on what it is showing now -->
         <field id="focusChannel" type="integer" value="0" alwaysNotify="true" onChange="onFocusChannel" />
+        <field id="ent" type="assocarray" />
+        <!-- the * key: { title, desc, start, dur, channelId, channelTitle, locked } -->
+        <field id="infoRequest" type="assocarray" alwaysNotify="true" />
         <function name="takeFocus" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />
     <script type="text/brightscript" uri="pkg:/source/model.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common.brs" />
     <script type="text/brightscript" uri="pkg:/components/screens/GuideView.brs" />
     <children>
+        <!-- poster of the focused programme, when the service has one for its title -->
+        <Poster id="art" translation="[90, 150]" width="150" height="225" loadWidth="150" loadHeight="225" loadDisplayMode="scaleToZoom" visible="false" />
         <Group id="details" translation="[90, 160]">
             <Label id="title" width="1150" maxLines="1">
                 <Font role="font" uri="font:BoldSystemFontFile" size="52" />
@@ -28,6 +34,9 @@
             </Label>
             <Label id="desc" width="1150" translation="[0, 120]" wrap="true" maxLines="3" lineSpacing="6" color="0xFFFFFFB3">
                 <Font role="font" uri="font:SystemFontFile" size="26" />
+            </Label>
+            <Label id="hint" translation="[0, 228]" width="1150" color="0xFFFFFF66" text="OK: watch here      * : more information">
+                <Font role="font" uri="font:SystemFontFile" size="22" />
             </Label>
         </Group>
 
@@ -50,5 +59,6 @@
 
         <Group id="keys" />
         <Timer id="clock" repeat="true" duration="30" />
+        <Timer id="rest" repeat="false" duration="0.7" />
     </children>
 </component>

@@ -20,6 +20,10 @@ sub execute()
         res = LoadDetails(req, cfg)
     else if op = "search" then
         res = LoadSearch(req, cfg)
+    else if op = "person" then
+        res = LoadPerson(req, cfg)
+    else if op = "programme" then
+        res = LoadProgramme(req, cfg)
     else if op = "progress" then
         res = ApiCall({ method: "POST", path: "/auth/watch-progress", body: { content_type: req.type, content_id: req.id, progress: req.position, duration: req.duration } }, cfg)
     else if op = "watchlist" then

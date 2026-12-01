@@ -31,6 +31,7 @@ sub render()
     captionH = 0      ' text line under the image
     if style = "backdrop" then captionH = 48
     if style = "channel" then captionH = 44
+    if style = "person" then captionH = 42
     artH = h - captionH
 
     m.plate.width = w

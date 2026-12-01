@@ -88,6 +88,15 @@ sub init()
     m.anchor = 0        ' the time the focus sits on; kept when moving between channels
     m.wantChannel = 0   ' a channel to move to once the guide data is in
     m.clock.observeField("fire", "onClock")
+
+    ' extra information for the focused programme (poster, fuller description)
+    m.art = m.top.findNode("art")
+    m.detailsGroup = m.top.findNode("details")
+    m.rest = m.top.findNode("rest")
+    m.rest.observeField("fire", "lookUpFocused")
+    m.extra = {}         ' title (lower case) -> { poster, synopsis, meta } or { none: true }
+    m.extraCount = 0
+    m.shownKey = ""
 end sub
 
 function nowSec() as integer
@@ -293,6 +302,67 @@ sub showDetails(now as integer)
     if row.locked then line = line + "  ·  Subscription needed"
     m.when.text = line
     m.desc.text = p.desc
+
+    ' extra information: straight away if already looked up, otherwise once focus rests
+    m.rest.control = "stop"
+    key = LCase(p.title)
+    m.shownKey = key
+    known = invalid
+    if not p.filler then known = m.extra[key]
+    applyExtra(known, p)
+    if not p.filler and known = invalid then m.rest.control = "start"
+end sub
+
+' Poster and fuller description beside the programme details, when the service has them
+sub applyExtra(x as dynamic, p as object)
+    if x <> invalid and x.poster <> invalid and x.poster <> "" then
+        if m.art.uri <> x.poster then m.art.uri = x.poster
+        m.art.visible = true
+        m.detailsGroup.translation = [264, 160]
+        m.title.width = 980
+        m.when.width = 980
+        m.desc.width = 980
+    else
+        m.art.visible = false
+        m.detailsGroup.translation = [90, 160]
+        m.title.width = 1150
+        m.when.width = 1150
+        m.desc.width = 1150
+    end if
+    if x <> invalid and x.synopsis <> invalid and x.synopsis <> "" and (p.desc = "" or Len(x.synopsis) > Len(p.desc)) then m.desc.text = x.synopsis
+end sub
+
+function focusedProgramme() as dynamic
+    if m.fr >= m.rows.Count() then return invalid
+    row = m.rows[m.fr]
+    if m.fp >= row.programmes.Count() then return invalid
+    p = row.programmes[m.fp]
+    return { title: p.title, desc: p.desc, start: p.start, dur: p.dur, channelId: row.id, channelTitle: row.title, locked: row.locked, filler: p.filler }
+end function
+
+sub lookUpFocused()
+    p = focusedProgramme()
+    if p = invalid or p.filler then return
+    if m.extra.DoesExist(LCase(p.title)) then return
+    RunApi({ op: "programme", tag: LCase(p.title), programme: p, ent: m.top.ent }, "onExtra")
+end sub
+
+sub onExtra(event as object)
+    res = event.getData()
+    if not res.ok or res.data = invalid then return
+    ' keep the store small: start again after a few hundred titles
+    if m.extraCount > 300 then
+        m.extra = {}
+        m.extraCount = 0
+    end if
+    entry = { none: true }
+    if res.data.enriched = true then entry = { poster: res.data.poster, synopsis: res.data.synopsis }
+    m.extra[res.tag] = entry
+    m.extraCount = m.extraCount + 1
+    if res.tag = m.shownKey then
+        p = focusedProgramme()
+        if p <> invalid and LCase(p.title) = res.tag then applyExtra(entry, p)
+    end if
 end sub
 
 function takeFocus() as boolean
@@ -371,6 +441,12 @@ function onKeyEvent(key as string, press as boolean) as boolean
         m.viewStart = clampView(m.anchor)
         pickProgramme()
         render()
+        return true
+
+    else if key = "options" or key = "info" then
+        ' more information about the focused programme
+        p = focusedProgramme()
+        if p <> invalid then m.top.infoRequest = p
         return true
 
     else if key = "OK" or key = "play" then

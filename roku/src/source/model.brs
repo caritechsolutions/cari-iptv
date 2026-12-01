@@ -467,7 +467,8 @@ function MovieDetails(c as object, prog as dynamic, inList as boolean, ctx as ob
     lines = CastLines(c.cast)
     d = { type: "movie", id: it.id, title: it.title, meta: it.subtitle, synopsis: it.synopsis, poster: it.image, backdrop: it.backdrop,
           starring: lines.starring, director: lines.director, locked: it.locked, inList: inList, hasStream: (it.streamUrl <> ""),
-          resumeAt: 0, seasons: [], playEpisodeId: 0, playLabel: "Play" }
+          resumeAt: 0, seasons: [], playEpisodeId: 0, playLabel: "Play", rows: [] }
+    AddRow(d.rows, "Cast", "person", CastItems(c.cast, ctx))
     if IsAA(prog) and ProgressPermille(prog.progress_seconds, prog.duration_seconds, prog.completed) > 0 and Int2(prog.progress_seconds) > 30 then
         d.resumeAt = Int2(prog.progress_seconds)
     end if
@@ -481,7 +482,7 @@ function SeriesDetails(c as object, progMap as dynamic, resumeEpisodeId as integ
     lines = CastLines(c.cast)
     d = { type: "series", id: it.id, title: it.title, meta: it.subtitle, synopsis: it.synopsis, poster: it.image, backdrop: it.backdrop,
           starring: lines.starring, director: lines.director, locked: it.locked, inList: inList, hasStream: false,
-          resumeAt: 0, seasons: [], playEpisodeId: 0, playLabel: "Play" }
+          resumeAt: 0, seasons: [], playEpisodeId: 0, playLabel: "Play", rows: [] }
     first = invalid
     resume = invalid
     if IsArr(c.seasons) then
@@ -497,7 +498,7 @@ function SeriesDetails(c as object, progMap as dynamic, resumeEpisodeId as integ
                         epNum = Int2(e.episode_number)
                         title = Str2(e.title)
                         if title = "" then title = "Episode " + epNum.ToStr()
-                        ep = { id: Int2(e.id), season: num, number: epNum, title: epNum.ToStr() + ". " + title, synopsis: Str2(e.synopsis),
+                        ep = { type: "episode", id: Int2(e.id), season: num, number: epNum, title: epNum.ToStr() + ". " + title, synopsis: Str2(e.synopsis),
                                image: AbsUrl(e.still_url, ctx.base), runtime: Int2(e.runtime), progress: 0, resumeAt: 0 }
                         if ep.image = "" then ep.image = it.backdrop
                         if ep.image = "" then ep.image = it.image
@@ -526,6 +527,11 @@ function SeriesDetails(c as object, progMap as dynamic, resumeEpisodeId as integ
         d.playLabel = "Play S" + target.season.ToStr() + " E" + target.number.ToStr()
         if resume <> invalid then d.playLabel = "Resume S" + target.season.ToStr() + " E" + target.number.ToStr()
     end if
+    ' what the screen lists under the buttons: the seasons, then the cast
+    for each season in d.seasons
+        d.rows.Push({ title: season.title, style: "backdrop", items: season.episodes })
+    end for
+    AddRow(d.rows, "Cast", "person", CastItems(c.cast, ctx))
     return d
 end function
 
@@ -546,4 +552,143 @@ function PlaybackMarkers(markers as dynamic) as object
         out.introEnd = -1
     end if
     return out
+end function
+
+' ---------- people, and programme information for the guide ----------
+
+' Cast list -> person cards (actors first, as stored). `id` is the TMDB person id, which is
+' what the person page is looked up by; 0 means there is no page to open.
+function CastItems(cast as dynamic, ctx as object) as object
+    out = []
+    if not IsArr(cast) then return out
+    for each p in cast
+        name = Str2(p.name)
+        if name <> "" and out.Count() < 20 then
+            image = AbsUrl(p.profile_image, ctx.base)
+            if image = "" then image = AbsUrl(p.profile_url, ctx.base)
+            role = LCase(Str2(p.role))
+            line = Str2(p.character_name)
+            if line <> "" then line = "as " + line
+            if role <> "" and role <> "actor" then line = UCase(Left(role, 1)) + Mid(role, 2)
+            out.Push({ type: "person", id: Int2(p.tmdb_person_id), title: name, subtitle: line, image: image, backdrop: "", synopsis: "", streamUrl: "", locked: false, progress: 0 })
+        end if
+    end for
+    return out
+end function
+
+' /person/{id} -> a page listing what that person is in on this service
+function PersonDetails(c as dynamic, ctx as object) as dynamic
+    if not IsAA(c) or Str2(c.name) = "" then return invalid
+    image = AbsUrl(c.profile_image, ctx.base)
+    if image = "" then image = AbsUrl(c.profile_url, ctx.base)
+    d = { type: "person", id: Int2(c.tmdb_person_id), title: Str2(c.name), meta: "", synopsis: "", poster: image, backdrop: "",
+          starring: "", director: "", locked: false, inList: false, hasStream: false, resumeAt: 0, seasons: [], playEpisodeId: 0, playLabel: "", rows: [] }
+    ' the lists carry no access flags, so nothing is marked locked here; the title's own page decides
+    plain = { base: ctx.base, ent: invalid, adult: ctx.adult }
+    movies = PersonTitles("movie", c.movies, plain)
+    shows = PersonTitles("series", c.series, plain)
+    AddRow(d.rows, "Movies", "poster", movies)
+    AddRow(d.rows, "TV Shows", "poster", shows)
+
+    onTv = []
+    if IsArr(c.epg) then
+        for each e in c.epg
+            s = IsoToSeconds(e.start_time)
+            title = Str2(e.title)
+            if title <> "" and Int2(e.channel_id) > 0 and onTv.Count() < 20 then
+                image2 = AbsUrl(e.poster, ctx.base)
+                if image2 = "" then image2 = AbsUrl(e.channel_logo, ctx.base)
+                line = Str2(e.channel_name)
+                if s > 0 then line = WhenLabel(s) + "  ·  " + line
+                onTv.Push({ type: "channel", id: Int2(e.channel_id), title: title, subtitle: line, image: image2, backdrop: "", synopsis: "", streamUrl: "", locked: false, progress: 0 })
+            end if
+        end for
+    end if
+    AddRow(d.rows, "Coming up on TV", "poster", onTv)
+
+    parts = []
+    if movies.Count() = 1 then parts.Push("1 movie")
+    if movies.Count() > 1 then parts.Push(movies.Count().ToStr() + " movies")
+    if shows.Count() = 1 then parts.Push("1 TV show")
+    if shows.Count() > 1 then parts.Push(shows.Count().ToStr() + " TV shows")
+    d.meta = parts.Join("  ·  ")
+    if d.rows.Count() = 0 then d.synopsis = "Nothing else with " + d.title + " is on the service right now."
+    return d
+end function
+
+function PersonTitles(ctype as string, list as dynamic, ctx as object) as object
+    out = []
+    if not IsArr(list) then return out
+    seen = {}
+    for each c in list
+        key = Str2(c.id)
+        if not seen.DoesExist(key) then
+            seen[key] = true
+            it = MakeItem(ctype, c, ctx)
+            if it <> invalid then
+                role = Str2(c.character_name)
+                if role <> "" then it.subtitle = "as " + role
+                out.Push(it)
+            end if
+        end if
+    end for
+    return out
+end function
+
+' "Today 8:00 PM", "Tomorrow 9:30 AM" or "Fri 7:00 PM", in the TV's own time zone
+function WhenLabel(sec as integer) as string
+    a = CreateObject("roDateTime")
+    a.FromSeconds(sec)
+    a.ToLocalTime()
+    b = CreateObject("roDateTime")
+    b.ToLocalTime()
+    day = Left(a.GetWeekday(), 3)
+    if a.GetDayOfMonth() = b.GetDayOfMonth() then
+        day = "Today"
+    else
+        b.FromSeconds(b.AsSeconds() + 86400)
+        if a.GetDayOfMonth() = b.GetDayOfMonth() then day = "Tomorrow"
+    end if
+    return day + " " + ClockLabel(sec)
+end function
+
+' Guide programme (+ the service's cached extra information, if any) -> details screen data.
+' p = { title, desc, start, dur, channelId, channelTitle, locked }
+function ProgrammeDetails(info as dynamic, p as object, ctx as object) as object
+    d = { type: "programme", id: Int2(p.channelId), title: Str2(p.title), meta: "", synopsis: Str2(p.desc), poster: "", backdrop: "",
+          starring: "", director: "", locked: (p.locked = true), inList: false, hasStream: true, resumeAt: 0, seasons: [], playEpisodeId: 0,
+          playLabel: "Watch " + Str2(p.channelTitle), rows: [], enriched: false }
+    parts = []
+    start = Int2(p.start)
+    if start > 0 then parts.Push(ClockLabel(start) + " - " + ClockLabel(start + Int2(p.dur)))
+    if Str2(p.channelTitle) <> "" then parts.Push(Str2(p.channelTitle))
+
+    mt = invalid
+    if IsAA(info) then mt = info.match
+    if IsAA(mt) then
+        d.enriched = true
+        if Str2(mt.title) <> "" then d.title = Str2(mt.title)
+        if Str2(mt.overview) <> "" then d.synopsis = Str2(mt.overview)
+        d.poster = AbsUrl(mt.poster, ctx.base)
+        d.backdrop = AbsUrl(mt.backdrop, ctx.base)
+        if Int2(mt.year) > 0 then parts.Push(Str2(mt.year))
+        if IsArr(mt.genres) and mt.genres.Count() > 0 then
+            names = []
+            for each g in mt.genres
+                if names.Count() < 3 and Str2(g).Trim() <> "" then names.Push(Str2(g).Trim())
+            end for
+            if names.Count() > 0 then parts.Push(names.Join(", "))
+        end if
+        if mt.vote_average <> invalid and Val(Str2(mt.vote_average)) > 0 then parts.Push("Rated " + Left(Str2(mt.vote_average), 3))
+        if IsArr(mt.directors) and mt.directors.Count() > 0 then
+            names = []
+            for each g in mt.directors
+                if names.Count() < 2 and Str2(g).Trim() <> "" then names.Push(Str2(g).Trim())
+            end for
+            d.director = names.Join(", ")
+        end if
+        AddRow(d.rows, "Cast", "person", CastItems(mt.cast, ctx))
+    end if
+    d.meta = parts.Join("  ·  ")
+    return d
 end function

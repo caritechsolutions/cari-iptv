@@ -67,6 +67,7 @@ sub init()
     m.rows.observeField("rowItemSelected", "onItemSelected")
     m.signOut.observeField("buttonSelected", "onSignOut")
     m.guide.observeField("selected", "onGuideSelected")
+    m.guide.observeField("infoRequest", "onGuideInfo")
     m.search.observeField("selected", "onGuideSelected")
     m.backdropTimer.observeField("fire", "applyBackdrop")
 
@@ -193,6 +194,7 @@ sub openPage(index as integer)
             m.wantRows = false
             return
         end if
+        m.guide.ent = m.ent
         m.note.text = "Loading the guide..."
         m.note.visible = true
         m.loadSeq = m.loadSeq + 1
@@ -256,6 +258,11 @@ sub onGuide(event as object)
     m.top.guideVisible = true
     if m.area = "guide" or m.wantRows = true then focusBody()
     m.wantRows = false
+end sub
+
+sub onGuideInfo(event as object)
+    p = event.getData()
+    if p <> invalid then m.top.infoRequest = p
 end sub
 
 sub onPlayingChannel()

@@ -13,6 +13,8 @@
              to move the guide to a channel -->
         <field id="playingChannel" type="integer" value="0" onChange="onPlayingChannel" />
         <field id="focusChannel" type="integer" value="0" alwaysNotify="true" onChange="onFocusChannel" />
+        <!-- "more information" asked for a programme in the guide -->
+        <field id="infoRequest" type="assocarray" alwaysNotify="true" />
         <function name="takeFocus" />
         <function name="refresh" />
     </interface>

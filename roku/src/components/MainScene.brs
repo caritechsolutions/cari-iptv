@@ -26,6 +26,9 @@ sub init()
     m.home.observeField("guideVisible", "onGuideVisible")
     m.details.observeField("playRequest", "onDetailsPlay")
     m.details.observeField("listChanged", "onListChanged")
+    m.details.observeField("openRequest", "onDetailsOpen")
+    m.home.observeField("infoRequest", "onInfoRequest")
+    m.detailStack = []       ' pages under the one on screen (title -> cast member -> title ...)
     m.player.observeField("progress", "onProgress")
     m.player.observeField("playNext", "onPlayNext")
     m.previewId = 0      ' channel playing in the guide's preview window (0 = none)
@@ -89,6 +92,7 @@ end sub
 sub onSignedOut()
     m.player.callFunc("stopPlayback")
     m.detailsOpen = false
+    m.detailStack = []
     setPreview(0)
     m.player.mini = false
     showLink()
@@ -164,6 +168,11 @@ sub onDetails(event as object)
         m.details.data = res.data
         return
     end if
+    ' a page opened from another page goes on top of it; Back returns to the one beneath
+    if m.detailsOpen and m.details.data <> invalid then m.detailStack.Push(m.details.data)
+    if m.detailStack.Count() > 12 then m.detailStack.Shift()
+    ' the guide's preview window does not carry on underneath
+    if m.previewId <> 0 then stopPreview()
     m.details.ent = m.ent
     m.details.data = res.data
     m.detailsOpen = true
@@ -172,6 +181,11 @@ sub onDetails(event as object)
 end sub
 
 sub closeDetails()
+    if m.detailStack.Count() > 0 then
+        m.details.data = m.detailStack.Pop()
+        m.details.callFunc("takeFocus")
+        return
+    end if
     m.detailsOpen = false
     showOnly("home")
     if m.dirty then
@@ -179,6 +193,35 @@ sub closeDetails()
         m.home.callFunc("refresh")
     end if
     m.home.callFunc("takeFocus")
+    ' back on the guide: the last channel picks up again in the preview window
+    if m.home.guideVisible then onGuideVisible()
+end sub
+
+' A card on a details page: a cast member, or a title on a cast member's page
+sub onDetailsOpen(event as object)
+    it = event.getData()
+    if it = invalid then return
+    if it.type = "person" then
+        if it.id <= 0 or m.detailsPending = true then return
+        m.detailsPending = true
+        RunApi({ op: "person", tag: "open", id: it.id, ent: m.ent }, "onDetails")
+    else if it.type = "movie" or it.type = "series" then
+        openDetails(it.type, it.id)
+    else if it.type = "channel" then
+        ' "Coming up on TV": watch that channel
+        if m.playPending = true then return
+        m.playPending = true
+        m.zapDelta = 0
+        RunApi({ op: "playback", tag: "playback", type: "channel", id: it.id, ent: m.ent }, "onPlayback")
+    end if
+end sub
+
+' More information about a programme in the guide
+sub onInfoRequest(event as object)
+    p = event.getData()
+    if p = invalid or m.detailsPending = true then return
+    m.detailsPending = true
+    RunApi({ op: "programme", tag: "open", programme: p, ent: m.ent }, "onDetails")
 end sub
 
 sub onDetailsPlay(event as object)
@@ -309,6 +352,19 @@ end sub
 sub onPlayerClosed()
     if m.screen <> "player" then return
     c = m.player.content
+    if m.detailsOpen then
+        ' back to the page the viewer came from; its resume point is brought up to date
+        m.player.callFunc("stopPlayback")
+        setPreview(0)
+        m.player.mini = false
+        showOnly("details")
+        m.details.callFunc("takeFocus")
+        cur = m.details.data
+        if cur <> invalid and (cur.type = "movie" or cur.type = "series") then
+            RunApi({ op: "details", tag: "refresh", type: cur.type, id: cur.id, ent: m.ent }, "onDetails")
+        end if
+        return
+    end if
     if m.home.guideVisible and c <> invalid and c.live = true and not m.player.failed then
         ' back from full screen to the guide: the channel keeps playing in the preview window
         setPreview(c.id)
@@ -318,14 +374,6 @@ sub onPlayerClosed()
         m.player.callFunc("stopPlayback")
         setPreview(0)
         m.player.mini = false
-    end if
-    if m.detailsOpen then
-        ' back to the title's page, with its resume point brought up to date
-        showOnly("details")
-        m.details.callFunc("takeFocus")
-        cur = m.details.data
-        if cur <> invalid then RunApi({ op: "details", tag: "refresh", type: cur.type, id: cur.id, ent: m.ent }, "onDetails")
-        return
     end if
     showOnly("home")
     if m.dirty then
