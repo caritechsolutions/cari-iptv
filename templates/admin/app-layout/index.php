@@ -366,7 +366,7 @@ foreach ($stats['platforms'] as $p) {
                         <a href="/admin/app-layout/<?= $layout['id'] ?>/builder" class="btn btn-primary btn-sm">
                             <i class="lucide-pencil"></i> Edit
                         </a>
-                        <button class="btn btn-secondary btn-sm" onclick="duplicateLayout(<?= $layout['id'] ?>)" title="Duplicate">
+                        <button class="btn btn-secondary btn-sm" onclick="openCopyModal(<?= (int) $layout['id'] ?>, '<?= htmlspecialchars($layout['platform'], ENT_QUOTES, 'UTF-8') ?>', <?= htmlspecialchars(json_encode($layout['name']), ENT_QUOTES, 'UTF-8') ?>)" title="Duplicate, or copy to another platform">
                             <i class="lucide-copy"></i>
                         </button>
                         <?php if ($layout['status'] !== 'published'): ?>
@@ -395,6 +395,33 @@ foreach ($stats['platforms'] as $p) {
 <?php endif; ?>
 
 <!-- Create Layout Modal -->
+<div class="modal-overlay" id="copyModal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3>Copy layout</h3>
+            <button class="modal-close" onclick="closeCopyModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p style="margin-bottom: 1rem; color: var(--text-secondary); font-size: 0.875rem;">
+                Copy <strong id="copyLayoutName" style="color: var(--text-primary);"></strong> with all its sections and content.
+                The copy is created as a draft: publish it to put it in use.
+            </p>
+            <div class="form-group">
+                <label class="form-label" for="copyPlatform">Create the copy for</label>
+                <select id="copyPlatform" class="form-input">
+                    <?php foreach ($platforms as $key => $info): ?>
+                        <option value="<?= htmlspecialchars($key, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($info['label'], ENT_QUOTES, 'UTF-8') ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeCopyModal()">Cancel</button>
+            <button class="btn btn-primary" onclick="confirmCopy()">Copy</button>
+        </div>
+    </div>
+</div>
+
 <div class="modal-overlay" id="createModal">
     <div class="modal">
         <div class="modal-header">
@@ -500,14 +527,34 @@ async function deleteLayout(id, name) {
     }
 }
 
-async function duplicateLayout(id) {
+// Duplicate: same platform, or a copy for another platform (e.g. web home -> TV)
+let copyLayoutId = null;
+function openCopyModal(id, platform, name) {
+    copyLayoutId = id;
+    document.getElementById('copyLayoutName').textContent = name;
+    document.getElementById('copyPlatform').value = platform;
+    document.getElementById('copyModal').classList.add('active');
+}
+function closeCopyModal() {
+    document.getElementById('copyModal').classList.remove('active');
+}
+function confirmCopy() {
+    const id = copyLayoutId;
+    closeCopyModal();
+    if (id) duplicateLayout(id, document.getElementById('copyPlatform').value);
+}
+
+async function duplicateLayout(id, platform) {
     const form = new FormData();
     form.append('_token', csrfToken);
+    if (platform) form.append('platform', platform);
 
     try {
         const res = await fetch('/admin/app-layout/' + id + '/duplicate', { method: 'POST', body: form });
         const data = await res.json();
         if (data.success) {
+            // open the copy, so it is obvious where it went (it may be on another platform's tab)
+            if (data.id) { window.location.href = '/admin/app-layout/' + data.id + '/builder'; return; }
             window.location.reload();
         } else {
             alert(data.message || 'Failed to duplicate');

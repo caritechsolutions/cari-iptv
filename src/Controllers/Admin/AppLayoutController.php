@@ -130,7 +130,14 @@ class AppLayoutController
             return;
         }
 
-        $newId = $this->layoutService->duplicateLayout($id, $this->auth->id());
+        // Optional: copy to another platform (e.g. the web layout to TV)
+        $platform = trim((string) ($_POST['platform'] ?? ''));
+        if ($platform !== '' && !in_array($platform, ['web', 'mobile', 'tv', 'stb'], true)) {
+            $this->sendJson(['success' => false, 'message' => 'Unknown platform']);
+            return;
+        }
+
+        $newId = $this->layoutService->duplicateLayout($id, $this->auth->id(), $platform !== '' ? $platform : null);
         if ($newId) {
             $this->sendJson(['success' => true, 'message' => 'Layout duplicated', 'id' => $newId]);
         } else {

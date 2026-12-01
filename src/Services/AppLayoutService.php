@@ -368,14 +368,23 @@ class AppLayoutService
     /**
      * Duplicate a layout with all sections and items
      */
-    public function duplicateLayout(int $id, int $userId): ?int
+    /**
+     * Deep-copy a layout (sections and items) as a new draft. With
+     * $platform the copy is made for that platform instead, e.g. the web
+     * home copied to TV; section types and content are platform-neutral.
+     */
+    public function duplicateLayout(int $id, int $userId, ?string $platform = null): ?int
     {
         $layout = $this->getLayout($id);
         if (!$layout) return null;
 
+        $labels = ['web' => 'Web', 'mobile' => 'Mobile', 'tv' => 'TV', 'stb' => 'Set-Top Box'];
+        $target = ($platform !== null && isset($labels[$platform])) ? $platform : $layout['platform'];
+        $suffix = $target === $layout['platform'] ? ' (Copy)' : ' (' . $labels[$target] . ')';
+
         $newId = $this->createLayout([
-            'name' => $layout['name'] . ' (Copy)',
-            'platform' => $layout['platform'],
+            'name' => $layout['name'] . $suffix,
+            'platform' => $target,
             'status' => 'draft',
             'is_default' => 0,
             'created_by' => $userId,
