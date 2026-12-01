@@ -154,6 +154,23 @@ function RowsFromLayout(layout as dynamic, ctx as object) as object
     return rows
 end function
 
+' The built-in home's slideshow: the newest few movies that have a wide picture
+' (the web player's fallback home does the same)
+function HeroRowFromMovies(movies as dynamic, ctx as object) as dynamic
+    items = []
+    if IsArr(movies) then
+        for each c in movies
+            it = MakeItem("movie", c, ctx)
+            if it <> invalid and it.backdrop <> "" and items.Count() < 5 then
+                it.image = it.backdrop
+                items.Push(it)
+            end if
+        end for
+    end if
+    if items.Count() = 0 then return invalid
+    return { title: "Featured", style: "hero", items: items, auto: true, interval: 6 }
+end function
+
 ' Channels grouped into one row per category, in the order categories first appear
 function ChannelRowsByCategory(channels as dynamic, ctx as object) as object
     rows = []

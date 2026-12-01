@@ -69,6 +69,9 @@ sub main()
     check("content_row backdrop style", rows[2].style = "backdrop")
     check("channel_row", rows[3].style = "channel" and rows[3].items.Count() = 2 and rows[3].items[1].title = "NCN")
     check("hero row carries slideshow settings", rows[0].auto = true and rows[0].interval = 6 and rows[1].auto = false)
+    hr = HeroRowFromMovies(ParseJson("[{""id"":1,""title"":""A"",""poster_url"":""/p1.webp"",""backdrop_url"":""/b1.webp"",""is_free"":true},{""id"":2,""title"":""NoWide"",""poster_url"":""/p2.webp"",""is_free"":true},{""id"":3,""title"":""C"",""backdrop_url"":""/b3.webp"",""is_free"":true}]"), ctx)
+    check("built-in hero: movies with a wide picture only", hr.style = "hero" and hr.auto and hr.items.Count() = 2 and hr.items[0].image = "https://tv.example/b1.webp" and hr.items[1].title = "C")
+    check("built-in hero: none when nothing qualifies", HeroRowFromMovies(ParseJson("[{""id"":2,""title"":""NoWide""}]"), ctx) = invalid)
     check("no layout -> no rows", RowsFromLayout(invalid, ctx).Count() = 0)
 
     ' ---- channels by category

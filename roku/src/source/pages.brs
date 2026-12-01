@@ -43,13 +43,15 @@ function LoadPage(req as object, cfg as object) as object
     ' 2. otherwise the built-in screen for that page type
     if rows.Count() = 0 then
         if pageType = "home" then
+            latest = ApiCall({ path: "/movies?sort=latest&limit=30" }, cfg)
+            if not latest.ok and (latest.code = "UNAUTHORIZED" or latest.code = "NETWORK") then return latest
+            hero = HeroRowFromMovies(latest.data, ctx)
+            if hero <> invalid then rows.Push(hero)
             r = ApiCall({ path: "/auth/continue-watching" }, cfg)
-            if not r.ok and (r.code = "UNAUTHORIZED" or r.code = "NETWORK") then return r
             AddRow(rows, "Continue Watching", "backdrop", ContinueItems(r.data, ctx))
             r = ApiCall({ path: "/channels?limit=40" }, cfg)
             AddRow(rows, "Live TV", "channel", ItemsFromList("channel", r.data, ctx))
-            r = ApiCall({ path: "/movies?sort=latest&limit=30" }, cfg)
-            AddRow(rows, "New Movies", "poster", ItemsFromList("movie", r.data, ctx))
+            AddRow(rows, "New Movies", "poster", ItemsFromList("movie", latest.data, ctx))
             r = ApiCall({ path: "/series?sort=latest&limit=30" }, cfg)
             AddRow(rows, "TV Shows", "poster", ItemsFromList("series", r.data, ctx))
             r = ApiCall({ path: "/movies?sort=popular&limit=30" }, cfg)
