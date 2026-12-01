@@ -69,7 +69,26 @@
             <Label id="about" translation="[0, 144]" color="0xFFFFFF80">
                 <Font role="font" uri="font:SystemFontFile" size="26" />
             </Label>
-            <Button id="signOut" text="Sign out of this TV" translation="[0, 230]" minWidth="420" showFocusFootprint="true" />
+            <Label id="legal" translation="[0, 190]" width="1700" color="0xFFFFFF80">
+                <Font role="font" uri="font:SystemFontFile" size="26" />
+            </Label>
+            <!-- the choices (built in code) and the node that holds the remote for them -->
+            <Group id="setList" translation="[0, 270]" />
+            <Group id="setKeys" />
+            <!-- parental PIN pad -->
+            <Group id="pinBox" translation="[760, 270]" visible="false">
+                <Rectangle width="900" height="400" color="0x000000B3" />
+                <Label id="pinTitle" translation="[40, 30]" width="820">
+                    <Font role="font" uri="font:BoldSystemFontFile" size="36" />
+                </Label>
+                <Label id="pinDots" translation="[40, 110]" width="820" horizAlign="center">
+                    <Font role="font" uri="font:BoldSystemFontFile" size="72" />
+                </Label>
+                <Group id="pinDigits" translation="[40, 230]" />
+                <Label id="pinNote" translation="[40, 330]" width="820" color="0xFFFFFFB3">
+                    <Font role="font" uri="font:SystemFontFile" size="26" />
+                </Label>
+            </Group>
         </Group>
 
         <Timer id="backdropTimer" repeat="false" duration="0.35" />

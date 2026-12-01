@@ -19,7 +19,7 @@ function HttpSend(method as string, url as string, body = "" as string, headers 
 
     started = false
     if method = "POST" then
-        xfer.AddHeader("Content-Type", "application/json")
+        if not headers.DoesExist("Content-Type") then xfer.AddHeader("Content-Type", "application/json")
         started = xfer.AsyncPostFromString(body)
     else
         started = xfer.AsyncGetToString()
@@ -114,4 +114,15 @@ function RefreshAccessToken(cfg as object) as string
     ' Only a definite rejection signs the device out; a network blip must not
     if res.status = 401 or res.status = 403 then RegClearSession()
     return ""
+end function
+
+' fields (assocarray) -> "a=1&b=two" for a form post
+function FormEncode(fields as object) as string
+    xfer = CreateObject("roUrlTransfer")
+    parts = []
+    for each k in fields
+        v = Str2(fields[k])
+        if v <> "" then parts.Push(xfer.Escape(k) + "=" + xfer.Escape(v))
+    end for
+    return parts.Join("&")
 end function

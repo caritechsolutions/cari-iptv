@@ -56,6 +56,34 @@ sub init()
     m.progressTimer = m.top.findNode("progressTimer")
     m.progressTimer.observeField("fire", "reportProgress")
 
+    ' adverts
+    m.adBox = m.top.findNode("adBox")
+    m.adLabel = m.top.findNode("adLabel")
+    m.adSkip = m.top.findNode("adSkip")
+    m.adSkipPlate = m.top.findNode("adSkipPlate")
+    m.adBanner = m.top.findNode("adBanner")
+    m.adTicker = m.top.findNode("adTicker")
+    m.tickerText = m.top.findNode("tickerText")
+    m.tickerAnim = m.top.findNode("tickerAnim")
+    m.tickerMove = m.top.findNode("tickerMove")
+    m.bannerAdTimer = m.top.findNode("bannerAdTimer")
+    m.bannerAdHide = m.top.findNode("bannerAdHide")
+    m.tickerTimer = m.top.findNode("tickerTimer")
+    m.tickerHide = m.top.findNode("tickerHide")
+    m.bannerAdTimer.observeField("fire", "onBannerAdDue")
+    m.bannerAdHide.observeField("fire", "hideBannerAd")
+    m.tickerTimer.observeField("fire", "onTickerDue")
+    m.tickerHide.observeField("fire", "hideTicker")
+    m.ad = invalid           ' the advert break being played: { pod, index, started, skipAt }
+    m.adSeq = 0              ' numbers each request for adverts, so late answers are ignored
+    m.pending = invalid      ' the film / episode / channel that follows the adverts
+    m.resumeAt = 0
+    m.midrolls = []          ' positions (seconds) of this title's advert breaks
+    m.playedBreaks = {}
+    m.breaksAsked = false
+    m.adSettings = invalid   ' when banners and tickers appear (fetched once)
+    m.subsOn = false
+
     m.url = ""
     m.live = false
     m.item = invalid     ' the film / episode being played (invalid for live TV)
@@ -87,9 +115,52 @@ sub resetVodState()
 end sub
 
 ' ---------- start ----------
+' New content: films and episodes get their pre-roll adverts first; live TV and the guide's
+' preview window start straight away.
 sub onContent()
     c = m.top.content
     if c = invalid or c.url = invalid or c.url = "" then return
+    stopOverlayAds()
+    m.ad = invalid
+    m.adBox.visible = false
+    m.adSeq = m.adSeq + 1
+    m.pending = c
+    m.midrolls = []
+    m.playedBreaks = {}
+    m.breaksAsked = false
+    m.subsOn = false
+    startAt = 0
+    if c.startAt <> invalid then startAt = c.startAt
+    m.resumeAt = startAt
+
+    if c.live = true or m.top.mini then
+        startContent(c, startAt)
+        return
+    end if
+    ' hold the film while the adverts are asked for
+    m.errorBox.visible = false
+    m.top.failed = false
+    m.live = false
+    m.item = invalid
+    resetVodState()
+    m.video.control = "stop"
+    m.busy.visible = true
+    RunApi({ op: "ads", tag: m.adSeq.ToStr(), zone: "pre_roll", ctx: adContext(c) }, "onAdsLoaded")
+end sub
+
+function adContext(c as object) as object
+    ctx = { contentType: "vod", contentId: c.id, channelId: 0, categoryId: 0 }
+    if c.type = "episode" then ctx.contentType = "episode"
+    if c.live = true then
+        ctx.contentType = "live"
+        ctx.contentId = 0
+        ctx.channelId = c.id
+    end if
+    if c.categoryId <> invalid then ctx.categoryId = c.categoryId
+    return ctx
+end function
+
+sub startContent(c as object, startAt as integer)
     m.errorBox.visible = false
     m.top.failed = false
     m.url = c.url
@@ -102,6 +173,10 @@ sub onContent()
     node.title = c.title
     if m.live then node.live = true
 
+    ' external subtitle files; whether they show follows the TV's caption setting until the
+    ' viewer uses the Subtitles button
+    if not m.live and c.subtitles <> invalid and c.subtitles.Count() > 0 then node.subtitleTracks = c.subtitles
+
     m.video.control = "stop"
     m.video.enableUI = false
     m.video.content = node
@@ -111,7 +186,7 @@ sub onContent()
     m.item = invalid
     if not m.live then
         ' pick up where the viewer stopped, and keep the server told how far they are
-        if c.startAt <> invalid and c.startAt > 0 then m.video.seek = c.startAt
+        if startAt > 0 then m.video.seek = startAt
         m.item = { type: c.type, id: c.id, nextEpisodeId: 0, nextTitle: "", introStart: -1, introEnd: -1, creditsStart: -1 }
         if c.nextEpisodeId <> invalid then m.item.nextEpisodeId = c.nextEpisodeId
         if c.nextTitle <> invalid then m.item.nextTitle = c.nextTitle
@@ -144,6 +219,208 @@ sub onContent()
     else
         m.banner.visible = false
     end if
+    if not m.top.mini then startOverlayAds()
+end sub
+
+
+' ---------- video adverts (pre-roll and mid-roll) ----------
+sub onAdsLoaded(event as object)
+    res = event.getData()
+    if res.tag <> m.adSeq.ToStr() or m.pending = invalid then return    ' the viewer has moved on
+    ads = []
+    if res.ok and res.data <> invalid and res.data.ads <> invalid then ads = res.data.ads
+    if res.data <> invalid and res.data.zone = "mid_roll" then
+        ' the film is still playing: only interrupt it when there is something to show
+        if ads.Count() = 0 or m.ad <> invalid or m.item = invalid then return
+        reportProgress()
+        m.resumeAt = Int(m.video.position)
+        m.progressTimer.control = "stop"
+        m.item = invalid
+        resetVodState()
+        playPod(ads)
+        return
+    end if
+    if ads.Count() = 0 then
+        startContent(m.pending, m.resumeAt)
+    else
+        playPod(ads)
+    end if
+end sub
+
+sub playPod(ads as object)
+    stopOverlayAds()
+    m.ad = { pod: ads, index: 0, started: false }
+    playAd()
+end sub
+
+sub playAd()
+    ad = m.ad.pod[m.ad.index]
+    m.ad.started = false
+    node = CreateObject("roSGNode", "ContentNode")
+    node.url = ad.videoUrl
+    node.streamFormat = StreamFormat(ad.videoUrl)
+    if Right(LCase(ad.videoUrl), 5) = ".webm" then node.streamFormat = "webm"
+    m.video.control = "stop"
+    m.video.enableUI = false
+    m.video.content = node
+    m.video.control = "play"
+    m.adSkip.visible = false
+    m.adSkipPlate.visible = false
+    paintAd(0)
+    m.adBox.visible = true
+end sub
+
+sub paintAd(t as integer)
+    if m.ad = invalid then return
+    ad = m.ad.pod[m.ad.index]
+    text = "Advertisement"
+    if m.ad.pod.Count() > 1 then text = text + "  " + (m.ad.index + 1).ToStr() + " of " + m.ad.pod.Count().ToStr()
+    dur = Int(m.video.duration)
+    if dur <= 0 then dur = ad.duration
+    if dur > 0 and dur - t >= 0 then text = text + "   ·   " + ClockTime(dur - t)
+    m.adLabel.text = text
+    if ad.skipAfter > 0 then
+        if t >= ad.skipAfter then
+            m.adSkip.text = "Skip ad    OK"
+        else
+            m.adSkip.text = "Skip in " + (ad.skipAfter - t).ToStr()
+        end if
+        m.adSkip.visible = true
+        m.adSkipPlate.visible = true
+    end if
+end sub
+
+sub trackAd(kind as string, eventType as string, ad as object)
+    c = m.pending
+    ctx = {}
+    if c <> invalid then ctx = adContext(c)
+    RunApi({ op: "adTrack", tag: "track", kind: kind, eventType: eventType, ad: ad, ctx: ctx }, "onTracked")
+end sub
+
+sub onTracked()
+end sub
+
+' The advert on screen is over (watched, skipped or failed): the next one, or the film
+sub nextAd()
+    if m.ad = invalid then return
+    m.ad.index = m.ad.index + 1
+    if m.ad.index < m.ad.pod.Count() then
+        playAd()
+        return
+    end if
+    m.ad = invalid
+    m.adBox.visible = false
+    if m.pending <> invalid then startContent(m.pending, m.resumeAt)
+end sub
+
+' ---------- banner and ticker adverts over the picture ----------
+sub startOverlayAds()
+    stopOverlayAds()
+    if m.adSettings = invalid then
+        RunApi({ op: "adSettings", tag: "settings" }, "onAdSettings")
+    else
+        scheduleOverlayAds()
+    end if
+end sub
+
+sub onAdSettings(event as object)
+    res = event.getData()
+    if res.data = invalid then return
+    m.adSettings = res.data
+    if m.video.content <> invalid and not m.top.mini and m.ad = invalid then scheduleOverlayAds()
+end sub
+
+sub scheduleOverlayAds()
+    s = m.adSettings
+    if s = invalid then return
+    if s.bannerOn then
+        m.bannerAdTimer.duration = s.bannerDelay
+        m.bannerAdTimer.control = "start"
+    end if
+    if s.scrollerOn then
+        m.tickerTimer.duration = s.scrollerDelay
+        m.tickerTimer.control = "start"
+    end if
+end sub
+
+sub stopOverlayAds()
+    m.bannerAdTimer.control = "stop"
+    m.bannerAdHide.control = "stop"
+    m.tickerTimer.control = "stop"
+    m.tickerHide.control = "stop"
+    m.tickerAnim.control = "stop"
+    m.adBanner.visible = false
+    m.adTicker.visible = false
+end sub
+
+function overlayAllowed() as boolean
+    return m.pending <> invalid and m.ad = invalid and not m.top.mini and not m.errorBox.visible and m.video.state = "playing"
+end function
+
+sub onBannerAdDue()
+    s = m.adSettings
+    if s = invalid then return
+    if overlayAllowed() then RunApi({ op: "ads", tag: "banner", zone: "banner", ctx: adContext(m.pending) }, "onOverlayAd")
+    if s.bannerRepeat > 0 then
+        m.bannerAdTimer.duration = s.bannerShow + s.bannerRepeat
+        m.bannerAdTimer.control = "start"
+    end if
+end sub
+
+sub onTickerDue()
+    s = m.adSettings
+    if s = invalid then return
+    if overlayAllowed() then RunApi({ op: "ads", tag: "ticker", zone: "text_scroller", ctx: adContext(m.pending) }, "onOverlayAd")
+    if s.scrollerRepeat > 0 then
+        m.tickerTimer.duration = 40 + s.scrollerRepeat
+        m.tickerTimer.control = "start"
+    end if
+end sub
+
+sub onOverlayAd(event as object)
+    res = event.getData()
+    if res.data = invalid or res.data.ads = invalid or res.data.ads.Count() = 0 then return
+    if not overlayAllowed() then return
+    ad = res.data.ads[0]
+    if ad.kind = "banner" then
+        y = 800
+        if Instr(1, ad.position, "top") > 0 then y = 50
+        m.adBanner.translation = [410, y]
+        m.adBanner.uri = ad.imageUrl
+        m.adBanner.visible = true
+        m.bannerAdHide.duration = m.adSettings.bannerShow
+        m.bannerAdHide.control = "start"
+        trackAd("impression", "", ad)
+    else if ad.kind = "text_scroller" then
+        bg = ad.bgColor
+        if bg = "" then bg = "#000000"
+        fg = ad.textColor
+        if fg = "" then fg = "#FFFFFF"
+        m.top.findNode("tickerPlate").color = HexColor(bg, ad.bgAlpha)
+        m.tickerText.color = HexColor(fg)
+        m.tickerText.text = ad.text
+        w = m.tickerText.boundingRect().width
+        ' pixels per second: the web's slow / normal / fast
+        pps = 190
+        if ad.speed = "slow" then pps = 130
+        if ad.speed = "fast" then pps = 270
+        m.tickerMove.keyValue = [[1920, 0], [-w, 0]]
+        m.tickerAnim.duration = (1920 + w) / pps
+        m.tickerText.translation = [1920, 0]
+        m.adTicker.visible = true
+        m.tickerAnim.control = "start"
+        m.tickerHide.control = "start"
+        trackAd("impression", "", ad)
+    end if
+end sub
+
+sub hideBannerAd()
+    m.adBanner.visible = false
+end sub
+
+sub hideTicker()
+    m.tickerAnim.control = "stop"
+    m.adTicker.visible = false
 end sub
 
 ' Full screen, or the small preview window over the programme guide (same video, no reload)
@@ -157,12 +434,14 @@ sub applyMode()
         m.banner.visible = false
         m.errorBox.visible = false
         m.busy.visible = false
+        stopOverlayAds()
     else
         m.black.visible = true
         m.video.translation = [0, 0]
         m.video.width = 1920
         m.video.height = 1080
         if m.live and m.video.content <> invalid then showBanner()
+        if m.video.content <> invalid and m.ad = invalid then startOverlayAds()
     end if
 end sub
 
@@ -234,6 +513,12 @@ sub buildOsdButtons()
         { name: "toggle", label: "Pause" }
         { name: "fwd10", label: "+ 10 sec" }
     ]
+    c = m.pending
+    if c <> invalid and c.subtitles <> invalid and c.subtitles.Count() > 0 then
+        label = "Subtitles: off"
+        if m.subsOn then label = "Subtitles: on"
+        defs.Push({ name: "subs", label: label })
+    end if
     if m.item <> invalid and m.item.nextEpisodeId > 0 then defs.Push({ name: "next", label: "Next episode" })
     m.osdButtons = makeButtons(m.osdButtonsGroup, defs)
     m.osdCursor = 2
@@ -343,16 +628,57 @@ sub osdAction(name as string)
         seekBy(10)
     else if name = "toggle" then
         togglePause()
+    else if name = "subs" then
+        m.subsOn = not m.subsOn
+        if m.subsOn then
+            m.video.subtitleTrack = m.pending.subtitles[0].TrackName
+            m.video.globalCaptionMode = "On"
+        else
+            m.video.globalCaptionMode = "Off"
+        end if
+        for each b in m.osdButtons
+            if b.name = "subs" then
+                if m.subsOn then b.text.text = "Subtitles: on" else b.text.text = "Subtitles: off"
+            end if
+        end for
     else if name = "next" then
         goNext()
     end if
 end sub
 
+sub onAdBreaks(event as object)
+    res = event.getData()
+    if res.tag <> m.adSeq.ToStr() or res.data = invalid then return
+    m.midrolls = res.data.positions
+    ' a break the viewer has already resumed past is not played retroactively
+    t = Int(m.video.position)
+    for each at in m.midrolls
+        if at < t then m.playedBreaks[at.ToStr()] = true
+    end for
+end sub
+
 ' ---------- skip intro / up next ----------
 sub onPosition()
+    if m.ad <> invalid then
+        paintAd(Int(m.video.position))
+        return
+    end if
     if m.live or m.item = invalid then return
     t = Int(m.video.position)
     if m.osd.visible then updateOsd()
+
+    ' advert breaks: ask where they are once the length is known, then watch for them
+    if not m.breaksAsked and m.video.duration > 0 then
+        m.breaksAsked = true
+        RunApi({ op: "adBreaks", tag: m.adSeq.ToStr(), type: m.item.type, id: m.item.id, duration: Int(m.video.duration) }, "onAdBreaks")
+    end if
+    for each at in m.midrolls
+        key = at.ToStr()
+        if not m.playedBreaks.DoesExist(key) and t >= at and t <= at + 3 then
+            m.playedBreaks[key] = true
+            if m.panel = "" then RunApi({ op: "ads", tag: m.adSeq.ToStr(), zone: "mid_roll", ctx: adContext(m.pending) }, "onAdsLoaded")
+        end if
+    end for
 
     ' Skip Intro while inside the intro
     it = m.item
@@ -433,7 +759,12 @@ function takeFocus() as boolean
 end function
 
 function stopPlayback() as boolean
-    reportProgress()
+    if m.ad = invalid then reportProgress()
+    m.ad = invalid
+    m.pending = invalid
+    m.adSeq = m.adSeq + 1
+    m.adBox.visible = false
+    stopOverlayAds()
     m.progressTimer.control = "stop"
     m.item = invalid
     resetVodState()
@@ -452,7 +783,7 @@ sub closePlayer()
 end sub
 
 sub reportProgress()
-    if m.item = invalid then return
+    if m.item = invalid or m.ad <> invalid then return
     watched = Int(m.video.position)
     dur = Int(m.video.duration)
     ' nothing useful to say before playback has really started
@@ -475,6 +806,21 @@ sub onState()
     state = m.video.state
     m.busy.visible = (state = "buffering" and not m.top.mini and not m.errorBox.visible)
     if m.osd.visible then updateOsd()
+
+    if m.ad <> invalid then
+        ad = m.ad.pod[m.ad.index]
+        if state = "playing" and not m.ad.started then
+            m.ad.started = true
+            trackAd("impression", "", ad)
+        else if state = "finished" then
+            trackAd("event", "complete", ad)
+            nextAd()
+        else if state = "error" then
+            trackAd("event", "error", ad)
+            nextAd()     ' an advert that will not play never blocks the film
+        end if
+        return
+    end if
 
     if state = "error" then
         ' technical detail for support: what the player reported, and for which address
@@ -515,6 +861,18 @@ function onKeyEvent(key as string, press as boolean) as boolean
 
     if m.errorBox.visible then
         if key = "back" then closePlayer()
+        return true
+    end if
+
+    ' ----- a video advert -----
+    if m.ad <> invalid then
+        ad = m.ad.pod[m.ad.index]
+        if key = "back" then
+            closePlayer()
+        else if key = "OK" and ad.skipAfter > 0 and Int(m.video.position) >= ad.skipAfter then
+            trackAd("event", "skip", ad)
+            nextAd()
+        end if
         return true
     end if
 

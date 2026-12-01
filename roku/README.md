@@ -69,3 +69,22 @@ certification pass.
 - **Focus.** `setFocus(true)` on an ancestor of the focused node does not take the remote
   away from it; each screen focuses a dedicated child node (`keys`, `nav`) instead.
 - **Reserved names** that bit us as identifiers: `run`, `stop`, `pos`, `mid`, `step`.
+
+## Adverts, subtitles, parental PIN, deep links (0.6.0)
+
+- **Adverts** use the platform's own ad server (`/api/v1/ads/*`), the same as the web player:
+  pre-roll before films and episodes, mid-rolls at the positions `/ads/breaks` gives, and banner /
+  text-ticker overlays on live TV and VOD timed by `/ads/overlay-settings`. Impressions, completes,
+  skips and errors are reported. Nothing is shown in the guide's preview window. An advert that
+  fails to load or play never blocks the content.
+  **Certification:** Roku requires video adverts to go through the Roku Advertising Framework (RAF).
+  The current player does not use RAF; that has to be settled before a public-store submission.
+- **Subtitles**: external subtitle files of a film/episode are offered through a Subtitles button
+  in the playback controls.
+- **Parental PIN**: Settings has the adult-content switch and the 4-digit PIN (own PIN pad; the
+  Roku remote has no number keys). Same API as the web (`/auth/update-profile`).
+- **Deep links**: `contentId` is the title's id on the platform, `mediaType` is `movie`, `episode`,
+  `series`/`season` (opens the series page) or `live` (a channel). Test with
+  `curl -d '' 'http://<tv-ip>:8060/launch/dev?contentId=12&mediaType=movie'` (app closed) and
+  `.../input?contentId=12&mediaType=movie` (app running).
+- Layout sections not drawn on Roku: `text_divider`, `packages_list`.

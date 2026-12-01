@@ -4,7 +4,7 @@
 <component name="PlayerScreen" extends="Group">
     <interface>
         <!-- { url, title, live, type, id, number, logo, now, nxt, startAt, nextEpisodeId, nextTitle,
-               introStart, introEnd, creditsStart } -->
+               introStart, introEnd, creditsStart, subtitles, categoryId } -->
         <field id="content" type="assocarray" onChange="onContent" alwaysNotify="true" />
         <field id="closed" type="boolean" value="false" alwaysNotify="true" />
         <!-- live TV: +1 / -1 when the viewer asks for the next / previous channel -->
@@ -21,6 +21,7 @@
         <function name="stopPlayback" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />
+    <script type="text/brightscript" uri="pkg:/components/common.brs" />
     <script type="text/brightscript" uri="pkg:/components/screens/PlayerScreen.brs" />
     <children>
         <Rectangle id="black" width="1920" height="1080" color="0x000000FF" />
@@ -29,6 +30,30 @@
         <Label id="busy" text="Loading..." width="1920" horizAlign="center" translation="[0, 500]" color="0xFFFFFFCC" visible="false">
             <Font role="font" uri="font:SystemFontFile" size="34" />
         </Label>
+
+        <!-- adverts over the picture: a banner image and a text ticker (under the controls) -->
+        <Poster id="adBanner" width="1100" height="170" translation="[410, 800]" loadDisplayMode="scaleToFit" visible="false" />
+        <Group id="adTicker" translation="[0, 1004]" visible="false">
+            <Rectangle id="tickerPlate" width="1920" height="76" />
+            <Label id="tickerText" height="76" vertAlign="center" translation="[1920, 0]">
+                <Font role="font" uri="font:SystemFontFile" size="34" />
+            </Label>
+            <Animation id="tickerAnim" duration="20" repeat="true" easeFunction="linear">
+                <Vector2DFieldInterpolator id="tickerMove" key="[0.0, 1.0]" keyValue="[[1920, 0], [-1000, 0]]" fieldToInterp="tickerText.translation" />
+            </Animation>
+        </Group>
+
+        <!-- a video advert is playing -->
+        <Group id="adBox" visible="false">
+            <Rectangle width="560" height="60" translation="[60, 50]" color="0x000000B3" />
+            <Label id="adLabel" translation="[82, 50]" width="520" height="60" vertAlign="center" color="0xFFFFFFE6">
+                <Font role="font" uri="font:SystemFontFile" size="26" />
+            </Label>
+            <Rectangle id="adSkipPlate" width="330" height="70" translation="[1530, 940]" color="0x000000CC" visible="false" />
+            <Label id="adSkip" translation="[1530, 940]" width="330" height="70" horizAlign="center" vertAlign="center" visible="false">
+                <Font role="font" uri="font:BoldSystemFontFile" size="26" />
+            </Label>
+        </Group>
 
         <!-- live TV banner -->
         <Group id="banner" visible="false">
@@ -114,5 +139,9 @@
         <Timer id="osdTimer" repeat="false" duration="6" />
         <Timer id="nextTimer" repeat="true" duration="1" />
         <Timer id="progressTimer" repeat="true" duration="15" />
+        <Timer id="bannerAdTimer" repeat="false" duration="30" />
+        <Timer id="bannerAdHide" repeat="false" duration="15" />
+        <Timer id="tickerTimer" repeat="false" duration="15" />
+        <Timer id="tickerHide" repeat="false" duration="40" />
     </children>
 </component>

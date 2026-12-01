@@ -61,8 +61,38 @@ sub showOnly(name as string)
 end sub
 
 sub showLink()
+    m.ready = false
     showOnly("link")
     m.link.setFocus(true)
+end sub
+
+' ---------- deep links ----------
+sub onLaunchArgs()
+    m.deepLink = m.top.launchArgs
+    if m.ready = true then runDeepLink()
+end sub
+
+' Opens what a deep link points at, once the viewer is signed in and the app is up.
+' contentId is the title's number on the platform.
+sub runDeepLink()
+    d = m.deepLink
+    m.deepLink = invalid
+    if d = invalid or d.contentId = invalid then return
+    id = Int(Val(d.contentId))
+    if id <= 0 then return
+    kind = d.mediaType
+    if kind = "series" or kind = "season" then
+        openDetails("series", id)
+        return
+    end if
+    ctype = ""
+    if kind = "movie" or kind = "shortformvideo" or kind = "tvspecial" then ctype = "movie"
+    if kind = "episode" then ctype = "episode"
+    if kind = "live" then ctype = "channel"
+    if ctype = "" or m.playPending = true then return
+    m.playPending = true
+    m.zapDelta = 0
+    RunApi({ op: "playback", tag: "playback", type: ctype, id: id, startAt: 0, ent: m.ent, checkLock: true }, "onPlayback")
 end sub
 
 sub bootstrap()
@@ -77,6 +107,8 @@ sub onBootstrap(event as object)
         m.home.setup = res.data
         showOnly("home")
         m.home.callFunc("takeFocus")
+        m.ready = true
+        runDeepLink()
     else if res.code = "UNAUTHORIZED" then
         showLink()
     else

@@ -161,6 +161,20 @@ function LoadPlayback(req as object, cfg as object) as object
     if not r.ok then return r
     c = r.data
     if not IsAA(c) then return { ok: false, status: 404, code: "NOT_FOUND", message: "This title is not available." }
+    ' opened from outside the app (a deep link): the screens that normally check the
+    ' subscription were skipped, so check it here
+    if req.checkLock = true then
+        owner = c
+        otype = ctype
+        if ctype = "episode" and Int2(c.series_id) > 0 then
+            sr = ApiCall({ path: "/series/" + Int2(c.series_id).ToStr() }, cfg)
+            if sr.ok and IsAA(sr.data) then
+                owner = sr.data
+                otype = "series"
+            end if
+        end if
+        if IsLocked(owner, otype, req.ent) then return { ok: false, status: 403, code: "LOCKED", message: "This is not included in your subscription." }
+    end if
     url = AbsUrl(c.stream_url, cfg.apiBase)
     if url = "" then return { ok: false, status: 404, code: "NO_STREAM", message: "This title has no video yet." }
     title = Str2(c.title)
@@ -185,7 +199,10 @@ function LoadPlayback(req as object, cfg as object) as object
 
     data = { url: url, title: title, live: (ctype = "channel"), type: ctype, id: id, number: 0, logo: "", now: "", nxt: "", nowStart: 0, nowEnd: 0,
              startAt: Int2(req.startAt), nextEpisodeId: 0, nextTitle: "", seriesId: 0, introStart: -1, introEnd: -1, creditsStart: -1 }
+    data.subtitles = []
+    data.categoryId = Int2(c.category_id)
     if ctype <> "channel" then
+        data.subtitles = SubtitleTracks(c.subtitles, cfg.apiBase)
         mk = PlaybackMarkers(c.markers)
         data.introStart = mk.introStart
         data.introEnd = mk.introEnd
@@ -338,4 +355,90 @@ function CanDecode(codec as string) as boolean
     res = di.CanDecodeVideo({ Codec: codec })
     if res = invalid then return true   ' unknown: let the player try
     return res.Result = true
+end function
+
+' ---------- adverts (the same ad server and endpoints the web player uses) ----------
+
+' req = { zone: "pre_roll"|"mid_roll"|"banner"|"text_scroller", ctx: { contentType, contentId, channelId, categoryId } }
+function LoadAds(req as object, cfg as object) as object
+    q = "zone_type=" + Str2(req.zone) + "&platform=" + cfg.platform
+    user = SessionUser()
+    if Int2(user.id) > 0 then q = q + "&user_id=" + Int2(user.id).ToStr()
+    c = req.ctx
+    if IsAA(c) then
+        if Str2(c.contentType) <> "" then q = q + "&content_type=" + Str2(c.contentType)
+        if Int2(c.contentId) > 0 then q = q + "&content_id=" + Int2(c.contentId).ToStr()
+        if Int2(c.channelId) > 0 then q = q + "&channel_id=" + Int2(c.channelId).ToStr()
+        if Int2(c.categoryId) > 0 then q = q + "&category_id=" + Int2(c.categoryId).ToStr()
+    end if
+    res = HttpSend("GET", cfg.apiBase + "/api/v1/ads/serve?" + q, "", {}, 8000)
+    ads = []
+    if res.status = 200 then
+        json = ParseJson(res.body)
+        if IsAA(json) then ads = NormalizeAds(json.ads, cfg.apiBase)
+    end if
+    ' no adverts is a normal answer: playback simply carries on
+    return { ok: true, status: 200, code: "", message: "", data: { ads: ads, zone: Str2(req.zone) } }
+end function
+
+' req = { kind: "impression"|"event", ad: { id, campaignId, placementId }, eventType, ctx }
+function TrackAd(req as object, cfg as object) as object
+    ad = req.ad
+    if not IsAA(ad) or Int2(ad.id) <= 0 or Int2(ad.campaignId) <= 0 then return { ok: true, status: 200, code: "", message: "", data: invalid }
+    user = SessionUser()
+    fields = { campaign_id: Int2(ad.campaignId), creative_id: Int2(ad.id), user_id: Int2(user.id) }
+    path = "/ads/event"
+    if Str2(req.kind) = "impression" then
+        path = "/ads/impression"
+        fields.platform = cfg.platform
+        if Int2(ad.placementId) > 0 then fields.placement_id = Int2(ad.placementId)
+        c = req.ctx
+        if IsAA(c) then
+            fields.content_type = Str2(c.contentType)
+            if Int2(c.contentId) > 0 then fields.content_id = Int2(c.contentId)
+            if Int2(c.channelId) > 0 then fields.channel_id = Int2(c.channelId)
+        end if
+    else
+        fields.event_type = Str2(req.eventType)
+    end if
+    ' zero means "not given" to the server; leave such fields out
+    body = {}
+    for each k in fields
+        v = fields[k]
+        if IsStr(v) or Int2(v) > 0 then body[k] = v
+    end for
+    HttpSend("POST", cfg.apiBase + "/api/v1" + path, FormEncode(body), { "Content-Type": "application/x-www-form-urlencoded" }, 8000)
+    return { ok: true, status: 200, code: "", message: "", data: invalid }
+end function
+
+' Where the mid-roll breaks of a film / episode fall. req = { type: "movie"|"episode", id, duration }
+function LoadAdBreaks(req as object, cfg as object) as object
+    q = "content_type=" + Str2(req.type) + "&content_id=" + Int2(req.id).ToStr() + "&duration=" + Int2(req.duration).ToStr()
+    res = HttpSend("GET", cfg.apiBase + "/api/v1/ads/breaks?" + q, "", {}, 8000)
+    positions = []
+    if res.status = 200 then
+        json = ParseJson(res.body)
+        if IsAA(json) then positions = MidrollPositions(json.breaks)
+    end if
+    return { ok: true, status: 200, code: "", message: "", data: { positions: positions, id: Int2(req.id) } }
+end function
+
+' When banners and text scrollers appear over the picture (Admin > Settings > Ads)
+function LoadAdSettings(cfg as object) as object
+    s = { bannerOn: true, bannerDelay: 30, bannerShow: 15, bannerRepeat: 300, scrollerOn: true, scrollerDelay: 15, scrollerRepeat: 300 }
+    res = HttpSend("GET", cfg.apiBase + "/api/v1/ads/overlay-settings", "", {}, 8000)
+    if res.status = 200 then
+        json = ParseJson(res.body)
+        if IsAA(json) and IsAA(json.settings) then
+            x = json.settings
+            s.bannerOn = Truthy(x.banner_enabled)
+            s.scrollerOn = Truthy(x.scroller_enabled)
+            if Int2(x.banner_initial_delay) > 0 then s.bannerDelay = Int2(x.banner_initial_delay)
+            if Int2(x.banner_display_duration) > 0 then s.bannerShow = Int2(x.banner_display_duration)
+            s.bannerRepeat = Int2(x.banner_repeat_interval)
+            if Int2(x.scroller_initial_delay) > 0 then s.scrollerDelay = Int2(x.scroller_initial_delay)
+            s.scrollerRepeat = Int2(x.scroller_repeat_interval)
+        end if
+    end if
+    return { ok: true, status: 200, code: "", message: "", data: s }
 end function

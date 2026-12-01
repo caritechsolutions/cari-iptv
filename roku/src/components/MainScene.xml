@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <component name="MainScene" extends="Scene">
+    <interface>
+        <!-- a deep link: { contentId, mediaType: movie | episode | series | season | live } -->
+        <field id="launchArgs" type="assocarray" alwaysNotify="true" onChange="onLaunchArgs" />
+    </interface>
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />
     <script type="text/brightscript" uri="pkg:/components/common.brs" />
     <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />

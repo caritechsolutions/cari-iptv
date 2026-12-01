@@ -217,6 +217,15 @@ sub main()
     check("recommendations: one kind, capped, match badge, wide image", rr.Count() = 1 and rr[0].title = "Trending Now" and rr[0].items.Count() = 2 and Left(rr[0].items[0].subtitle, 9) = "92% match" and rr[0].items[0].image = "https://tv.example/b.webp")
     check("recommendations: default title, other kinds absent", RecommendationRows(recs, "for_you", "poster", 15, ctx)[0].title = "Recommended" and RecommendationRows(recs, "hidden_gems", "poster", 15, ctx).Count() = 0)
 
+    ' ---- adverts and subtitles
+    adl = NormalizeAds(ParseJson("[{""id"":5,""campaign_id"":2,""placement_id"":9,""type"":""pre_roll"",""video_url"":""/uploads/ad/5/v.mp4"",""video_duration"":""30"",""skip_after"":5}," + "{""id"":6,""campaign_id"":2,""type"":""pre_roll"",""video_url"":null,""vast_tag_url"":""https://x/vast""}," + "{""id"":7,""campaign_id"":3,""type"":""banner"",""image_url"":""/uploads/ad/7/b.webp"",""banner_position"":""overlay_top""}," + "{""id"":8,""campaign_id"":3,""type"":""text_scroller"",""scroll_text"":""Hello Barbados"",""scroll_speed"":""fast"",""text_color"":""#FFFF00"",""bg_color"":""#000000"",""bg_opacity"":""0.50""}," + "{""id"":0,""campaign_id"":3,""type"":""banner"",""image_url"":""/x.webp""}]"), base)
+    check("ads: usable ones only, in one shape", adl.Count() = 3 and adl[0].kind = "pre_roll" and adl[0].videoUrl = "https://tv.example/uploads/ad/5/v.mp4" and adl[0].skipAfter = 5 and adl[0].duration = 30 and adl[0].placementId = 9)
+    check("ads: banner and scroller fields", adl[1].kind = "banner" and adl[1].position = "overlay_top" and adl[2].text = "Hello Barbados" and adl[2].speed = "fast" and adl[2].bgAlpha = "7F")
+    check("ads: default opacity", NormalizeAds(ParseJson("[{""id"":8,""campaign_id"":3,""type"":""text_scroller"",""scroll_text"":""x""}]"), base)[0].bgAlpha = "CC")
+    check("mid-roll positions", MidrollPositions(ParseJson("[{""position"":0,""type"":""pre_roll""},{""position"":600.5,""type"":""mid_roll""},{""position"":""1800"",""type"":""mid_roll""}]")).Count() = 2 and MidrollPositions(ParseJson("[{""position"":600.5,""type"":""mid_roll""}]"))[0] = 600 and MidrollPositions(invalid).Count() = 0)
+    st2 = SubtitleTracks(ParseJson("[{""language_code"":""en"",""language_name"":""English"",""file_path"":""/uploads/subs/1.vtt""},{""language_code"":""es"",""language_name"":"""",""file_path"":""https://x/2.vtt""},{""language_code"":""fr"",""file_path"":""""}]"), base)
+    check("subtitle tracks", st2.Count() = 2 and st2[0].TrackName = "https://tv.example/uploads/subs/1.vtt" and st2[0].Description = "English" and st2[1].Description = "ES")
+
     print ""
     print m.pass.ToStr() + " passed, " + m.fail.ToStr() + " failed"
 end sub

@@ -20,6 +20,14 @@ sub execute()
         res = LoadDetails(req, cfg)
     else if op = "search" then
         res = LoadSearch(req, cfg)
+    else if op = "ads" then
+        res = LoadAds(req, cfg)
+    else if op = "adTrack" then
+        res = TrackAd(req, cfg)
+    else if op = "adBreaks" then
+        res = LoadAdBreaks(req, cfg)
+    else if op = "adSettings" then
+        res = LoadAdSettings(cfg)
     else if op = "person" then
         res = LoadPerson(req, cfg)
     else if op = "programme" then

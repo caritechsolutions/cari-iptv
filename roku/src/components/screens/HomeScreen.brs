@@ -12,7 +12,13 @@ sub init()
     m.restore = invalid
     m.note = m.top.findNode("note")
     m.settings = m.top.findNode("settings")
-    m.signOut = m.top.findNode("signOut")
+    m.setList = m.top.findNode("setList")
+    m.setKeys = m.top.findNode("setKeys")
+    m.pinBox = m.top.findNode("pinBox")
+    m.setNodes = []      ' { name, plate, label } per choice on the settings page
+    m.setCursor = 0
+    m.pin = invalid      ' the PIN pad when open: { mode, entered, cursor, after }
+    m.user = {}
     m.backdropTimer = m.top.findNode("backdropTimer")
 
     m.veil = m.top.findNode("veil")
@@ -66,7 +72,6 @@ sub init()
     m.rows.itemSize = [1830, 420]
     m.rows.observeField("rowItemFocused", "onItemFocused")
     m.rows.observeField("rowItemSelected", "onItemSelected")
-    m.signOut.observeField("buttonSelected", "onSignOut")
     m.guide.observeField("selected", "onGuideSelected")
     m.guide.observeField("infoRequest", "onGuideInfo")
     m.search.observeField("selected", "onGuideSelected")
@@ -104,6 +109,11 @@ sub onSetup()
         if email = "" and s.user.username <> invalid then email = s.user.username
     end if
     m.top.findNode("account").text = "Signed in as " + email
+    m.user = {}
+    if s.user <> invalid then m.user = s.user
+    host = DisplayHost(m.cfg.apiBase)
+    m.top.findNode("legal").text = "Privacy: " + host + "/privacy   ·   Terms: " + host + "/terms   ·   Delete your account: " + host + "/delete-account"
+    buildSettings()
     di = CreateObject("roDeviceInfo")
     hevc = di.CanDecodeVideo({ Codec: "hevc" })
     hevcText = "no"
@@ -566,13 +576,220 @@ sub openCategory(it as object)
 end sub
 
 ' ---------- settings ----------
+function adultOn() as boolean
+    return m.ent <> invalid and m.ent.adult_enabled = true
+end function
+
+function storedPin() as string
+    if m.user <> invalid and m.user.parental_pin <> invalid then return m.user.parental_pin.ToStr()
+    return ""
+end function
+
+sub buildSettings()
+    defs = []
+    if adultOn() then
+        defs.Push({ name: "adult", label: "Adult content:  On" })
+        defs.Push({ name: "pin", label: "Change parental PIN" })
+    else
+        defs.Push({ name: "adult", label: "Adult content:  Off" })
+    end if
+    defs.Push({ name: "signout", label: "Sign out of this TV" })
+    m.setList.removeChildrenIndex(m.setList.getChildCount(), 0)
+    m.setNodes = []
+    y = 0
+    for each d in defs
+        plate = m.setList.createChild("Rectangle")
+        plate.width = 620
+        plate.height = 72
+        plate.translation = [0, y]
+        label = m.setList.createChild("Label")
+        label.width = 580
+        label.height = 72
+        label.vertAlign = "center"
+        label.translation = [24, y]
+        label.text = d.label
+        m.setNodes.Push({ name: d.name, plate: plate, label: label })
+        y = y + 86
+    end for
+    if m.setCursor >= m.setNodes.Count() then m.setCursor = m.setNodes.Count() - 1
+    paintSettings()
+end sub
+
+sub paintSettings()
+    for i = 0 to m.setNodes.Count() - 1
+        n = m.setNodes[i]
+        if m.area = "settings" and m.pin = invalid and i = m.setCursor then
+            n.plate.color = HexColor(m.cfg.primary)
+            n.label.color = "0xFFFFFFFF"
+        else
+            n.plate.color = "0xFFFFFF1A"
+            n.label.color = "0xFFFFFFCC"
+        end if
+    end for
+end sub
+
+sub settingsAction(name as string)
+    if name = "signout" then
+        onSignOut()
+    else if name = "adult" then
+        if adultOn() then
+            saveProfile({ adult_enabled: false })
+        else if storedPin() <> "" then
+            openPin("verify", "adult")      ' the PIN is asked for before 18+ titles are shown
+        else
+            openPin("set", "adult")
+        end if
+    else if name = "pin" then
+        if storedPin() <> "" then
+            openPin("verify", "change")
+        else
+            openPin("set", "")
+        end if
+    end if
+end sub
+
+sub saveProfile(body as object)
+    m.profileBody = body
+    RunApi({ path: "/auth/update-profile", method: "POST", body: body, tag: "profile" }, "onProfileSaved")
+end sub
+
+sub onProfileSaved(event as object)
+    res = event.getData()
+    body = m.profileBody
+    if body = invalid then return
+    m.profileBody = invalid
+    if not res.ok then
+        if res.code = "UNAUTHORIZED" then
+            m.top.authLost = true
+        else
+            m.top.findNode("legal").text = "That could not be saved. Please try again."
+        end if
+        return
+    end if
+    if body.adult_enabled <> invalid then
+        if m.ent = invalid then m.ent = {}
+        m.ent.adult_enabled = body.adult_enabled
+        ' every page is fetched again, so 18+ titles appear or disappear
+        m.cache = {}
+        m.guideStamp = 0
+    end if
+    if body.parental_pin <> invalid then
+        m.user.parental_pin = body.parental_pin
+        RegWrite("user", FormatJson(m.user))
+    end if
+    buildSettings()
+end sub
+
+' The PIN pad. mode "verify" checks the saved PIN, "set" stores a new one;
+' after: "adult" turns adult content on, "change" goes on to set a new PIN.
+sub openPin(mode as string, after as string)
+    m.pin = { mode: mode, entered: "", cursor: 0, after: after }
+    digits = m.top.findNode("pinDigits")
+    if digits.getChildCount() = 0 then
+        m.pinNodes = []
+        marks = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Del"]
+        x = 0
+        for each mark in marks
+            w = 62
+            if mark = "Del" then w = 110
+            plate = digits.createChild("Rectangle")
+            plate.width = w
+            plate.height = 70
+            plate.translation = [x, 0]
+            label = digits.createChild("Label")
+            label.width = w
+            label.height = 70
+            label.horizAlign = "center"
+            label.vertAlign = "center"
+            label.translation = [x, 0]
+            label.text = mark
+            m.pinNodes.Push({ plate: plate, label: label })
+            x = x + w + 8
+        end for
+    end if
+    m.top.findNode("pinNote").text = "Left / Right to choose, OK to enter, Back to cancel"
+    m.pinBox.visible = true
+    paintPin()
+    paintSettings()
+end sub
+
+sub paintPin()
+    if m.pin = invalid then return
+    title = "Enter your parental PIN"
+    if m.pin.mode = "set" then title = "Choose a 4-digit parental PIN"
+    m.top.findNode("pinTitle").text = title
+    dots = ""
+    for i = 1 to 4
+        if i <= Len(m.pin.entered) then dots = dots + "*  " else dots = dots + "_  "
+    end for
+    m.top.findNode("pinDots").text = dots
+    for i = 0 to m.pinNodes.Count() - 1
+        n = m.pinNodes[i]
+        if i = m.pin.cursor then
+            n.plate.color = HexColor(m.cfg.primary)
+        else
+            n.plate.color = "0xFFFFFF1A"
+        end if
+    end for
+end sub
+
+sub closePin()
+    m.pin = invalid
+    m.pinBox.visible = false
+    paintSettings()
+end sub
+
+sub pinKey(key as string)
+    if key = "back" then
+        closePin()
+    else if key = "left" then
+        if m.pin.cursor > 0 then m.pin.cursor = m.pin.cursor - 1
+        paintPin()
+    else if key = "right" then
+        if m.pin.cursor < 10 then m.pin.cursor = m.pin.cursor + 1
+        paintPin()
+    else if key = "OK" then
+        if m.pin.cursor = 10 then
+            if Len(m.pin.entered) > 0 then m.pin.entered = Left(m.pin.entered, Len(m.pin.entered) - 1)
+        else
+            m.pin.entered = m.pin.entered + m.pin.cursor.ToStr()
+        end if
+        paintPin()
+        if Len(m.pin.entered) = 4 then pinEntered()
+    end if
+end sub
+
+sub pinEntered()
+    code = m.pin.entered
+    after = m.pin.after
+    if m.pin.mode = "verify" then
+        if code <> storedPin() then
+            m.pin.entered = ""
+            paintPin()
+            m.top.findNode("pinNote").text = "That PIN is not right. Try again."
+            return
+        end if
+        if after = "change" then
+            openPin("set", "")
+            return
+        end if
+        closePin()
+        if after = "adult" then saveProfile({ adult_enabled: true })
+    else
+        closePin()
+        if after = "adult" then
+            saveProfile({ adult_enabled: true, parental_pin: code })
+        else
+            saveProfile({ parental_pin: code })
+        end if
+    end if
+end sub
+
 sub onSignOut()
-    m.signOut.text = "Signing out..."
     RunApi({ op: "logout", tag: "logout" }, "onLoggedOut")
 end sub
 
 sub onLoggedOut()
-    m.signOut.text = "Sign out of this TV"
     m.area = "nav"
     m.top.signedOut = true
 end sub
@@ -588,7 +805,8 @@ function focusBody() as boolean
     if m.settings.visible then
         m.area = "settings"
         m.rows.drawFocusFeedback = false
-        m.signOut.setFocus(true)
+        m.setKeys.setFocus(true)
+        paintSettings()
     else if m.search.visible then
         m.area = "search"
         m.rows.drawFocusFeedback = false
@@ -620,6 +838,7 @@ sub focusNav()
     m.guide.active = false
     m.nav.setFocus(true)
     paintNav()
+    paintSettings()
     ' with the remote on the menu the billboard is back in view, and rotating
     if m.hero <> invalid and m.details.visible then
         if wasRows then showHero(m.heroIndex)
@@ -661,6 +880,26 @@ function onKeyEvent(key as string, press as boolean) as boolean
             return true
         end if
         return false   ' Back on the menu leaves the app
+    end if
+
+    if m.area = "settings" then
+        if m.pin <> invalid then
+            pinKey(key)
+            return true
+        end if
+        if key = "down" then
+            if m.setCursor < m.setNodes.Count() - 1 then m.setCursor = m.setCursor + 1
+            paintSettings()
+            return true
+        else if key = "up" and m.setCursor > 0 then
+            m.setCursor = m.setCursor - 1
+            paintSettings()
+            return true
+        else if key = "OK" then
+            settingsAction(m.setNodes[m.setCursor].name)
+            return true
+        end if
+        ' Up from the first choice, or Back: handled below (to the menu)
     end if
 
     if m.area = "hero" then

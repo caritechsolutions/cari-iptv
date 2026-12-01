@@ -783,3 +783,58 @@ function ProgrammeDetails(info as dynamic, p as object, ctx as object) as object
     d.meta = parts.Join("  ·  ")
     return d
 end function
+
+' ---------- adverts ----------
+
+' /ads/serve "ads" list -> what the player needs, in one shape for all four kinds
+function NormalizeAds(list as dynamic, base as string) as object
+    out = []
+    if not IsArr(list) then return out
+    for each a in list
+        kind = Str2(a.type)
+        ad = { id: Int2(a.id), campaignId: Int2(a.campaign_id), placementId: Int2(a.placement_id), kind: kind,
+               videoUrl: AbsUrl(a.video_url, base), duration: Int2(a.video_duration), skipAfter: Int2(a.skip_after),
+               imageUrl: AbsUrl(a.image_url, base), position: Str2(a.banner_position),
+               text: Str2(a.scroll_text), speed: Str2(a.scroll_speed), textColor: Str2(a.text_color), bgColor: Str2(a.bg_color),
+               bgAlpha: "CC", fontSize: Str2(a.font_size) }
+        ' opacity 0.0-1.0 -> two hex digits
+        op = Val(Str2(a.bg_opacity))
+        if a.bg_opacity = invalid or op <= 0 then op = 0.8
+        if op > 1 then op = 1
+        n = Int(op * 255)
+        hexDigits = "0123456789ABCDEF"
+        ad.bgAlpha = Mid(hexDigits, (n \ 16) + 1, 1) + Mid(hexDigits, (n mod 16) + 1, 1)
+        usable = false
+        if (kind = "pre_roll" or kind = "mid_roll") and ad.videoUrl <> "" then usable = true
+        if kind = "banner" and ad.imageUrl <> "" then usable = true
+        if kind = "text_scroller" and ad.text <> "" then usable = true
+        if usable and ad.id > 0 and ad.campaignId > 0 then out.Push(ad)
+    end for
+    return out
+end function
+
+' /ads/breaks -> the mid-roll positions in seconds, in order
+function MidrollPositions(breaks as dynamic) as object
+    out = []
+    if not IsArr(breaks) then return out
+    for each b in breaks
+        at = Int(Val(Str2(b.position)))
+        if Str2(b.type) = "mid_roll" and at > 0 then out.Push(at)
+    end for
+    return out
+end function
+
+' External subtitle files of a movie / episode -> tracks for the video player
+function SubtitleTracks(list as dynamic, base as string) as object
+    out = []
+    if not IsArr(list) then return out
+    for each s in list
+        url = AbsUrl(s.file_path, base)
+        if url <> "" then
+            name = Str2(s.language_name)
+            if name = "" then name = UCase(Str2(s.language_code))
+            out.Push({ TrackName: url, Language: Str2(s.language_code), Description: name })
+        end if
+    end for
+    return out
+end function
