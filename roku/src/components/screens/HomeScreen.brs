@@ -377,6 +377,9 @@ sub showHero(index as integer)
     m.title.text = it.title
     m.meta.text = it.subtitle
     m.synopsis.maxLines = 2
+    m.synopsis.width = 900
+    m.title.width = 900
+    m.meta.width = 900
     m.synopsis.text = it.synopsis
     m.veil.visible = false
     ' the picture changes at once: this is a slideshow, not a list being scrolled
@@ -424,6 +427,9 @@ sub hideHeroParts()
     m.heroButtons.visible = false
     m.heroDots.visible = false
     m.synopsis.maxLines = 3
+    m.synopsis.width = 1150
+    m.title.width = 1300
+    m.meta.width = 1300
     m.veil.visible = true
 end sub
 
@@ -436,6 +442,7 @@ sub layoutHeroButtons()
         m.heroButtonGroups[i].translation = [x, 0]
         x = x + w + 18
     end for
+    m.heroDots.translation = [90 + x + 22, 423]
 end sub
 
 sub paintHero()

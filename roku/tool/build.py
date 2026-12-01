@@ -88,7 +88,7 @@ def main():
     px = shade.load()
     for y in range(gh):
         for x in range(gw):
-            left = max(0.0, 1.0 - x / (gw * 0.72)) ** 1.25      # 1 at the left edge, 0 past ~70%
+            left = min(1.0, max(0.0, 1.0 - (x / gw - 0.22) / 0.50)) ** 1.15   # solid to ~22%, clear past ~72%
             low = max(0.0, (y / gh - 0.34) / 0.34)                # 0 above a third down, 1 from two thirds
             a = max(0.94 * left, min(1.0, low) * 0.96, 0.18)
             px[x, y] = (r, g, b, int(255 * min(1.0, a)))
