@@ -8,9 +8,16 @@ sub init()
     m.lockPlate = m.top.findNode("lockPlate")
     m.lockText = m.top.findNode("lockText")
     m.plate.color = HexColor(m.cfg.surface)
+    ' the name is only a stand-in until (or unless) the picture arrives; logos are often
+    ' see-through, so it must not stay behind them
+    m.art.observeField("loadStatus", "onArtStatus")
     m.track = m.top.findNode("track")
     m.bar = m.top.findNode("bar")
     m.bar.color = HexColor(m.cfg.primary)
+end sub
+
+sub onArtStatus()
+    m.fallback.visible = (m.art.uri = "" or m.art.loadStatus <> "ready")
 end sub
 
 sub render()
@@ -49,6 +56,7 @@ sub render()
     m.art.loadWidth = m.art.width
     m.art.loadHeight = m.art.height
     if m.art.uri <> c.imageUrl then m.art.uri = c.imageUrl
+    onArtStatus()
 
     if style = "hero" then
         ' title over the bottom of the picture
