@@ -9,6 +9,10 @@
         <field id="active" type="boolean" value="false" onChange="onActive" />
         <!-- { type: "channel", id, title, locked } when a programme is chosen -->
         <field id="selected" type="assocarray" alwaysNotify="true" />
+        <!-- the channel playing in the preview window: its row is marked -->
+        <field id="playingId" type="integer" value="0" onChange="onPlaying" />
+        <!-- move the highlight to this channel, on what it is showing now -->
+        <field id="focusChannel" type="integer" value="0" alwaysNotify="true" onChange="onFocusChannel" />
         <function name="takeFocus" />
     </interface>
     <script type="text/brightscript" uri="pkg:/source/utils.brs" />

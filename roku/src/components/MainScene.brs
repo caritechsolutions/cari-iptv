@@ -89,7 +89,7 @@ end sub
 sub onSignedOut()
     m.player.callFunc("stopPlayback")
     m.detailsOpen = false
-    m.previewId = 0
+    setPreview(0)
     m.player.mini = false
     showLink()
 end sub
@@ -234,10 +234,16 @@ sub onGuideVisible()
     end if
 end sub
 
+' The channel in the guide's preview window (0 = none); the guide marks its row
+sub setPreview(id as integer)
+    m.previewId = id
+    m.home.playingChannel = id
+end sub
+
 sub stopPreview()
     if m.screen = "player" then return
     m.player.callFunc("stopPlayback")
-    m.previewId = 0
+    setPreview(0)
     m.player.visible = false
     m.player.mini = false
 end sub
@@ -271,9 +277,10 @@ sub onPlayback(event as object)
         if not m.home.guideVisible or m.screen <> "home" then return   ' viewer moved on meanwhile
         m.player.mini = true
         m.player.content = res.data
-        m.previewId = res.data.id
+        setPreview(res.data.id)
         RegWrite("last_channel", res.data.id.ToStr())
         m.player.visible = true
+        if res.tag = "previewQuiet" then m.home.focusChannel = res.data.id
     else if res.ok then
         if m.zapDelta <> 0 and m.screen <> "player" then return   ' viewer left while the channel was changing
         showOnly("player")
@@ -282,7 +289,7 @@ sub onPlayback(event as object)
         m.player.callFunc("takeFocus")
         if res.data.live = true then
             RegWrite("last_channel", res.data.id.ToStr())
-            if m.home.guideVisible then m.previewId = res.data.id
+            if m.home.guideVisible then setPreview(res.data.id)
         end if
     else if res.tag = "previewQuiet" and res.code <> "UNAUTHORIZED" then
         ' resuming the last channel failed quietly: the guide just shows its hint
@@ -304,11 +311,12 @@ sub onPlayerClosed()
     c = m.player.content
     if m.home.guideVisible and c <> invalid and c.live = true and not m.player.failed then
         ' back from full screen to the guide: the channel keeps playing in the preview window
-        m.previewId = c.id
+        setPreview(c.id)
         m.player.mini = true
+        m.home.focusChannel = c.id
     else
         m.player.callFunc("stopPlayback")
-        m.previewId = 0
+        setPreview(0)
         m.player.mini = false
     end if
     if m.detailsOpen then

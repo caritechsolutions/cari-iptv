@@ -9,6 +9,10 @@
         <field id="authLost" type="boolean" value="false" alwaysNotify="true" />
         <!-- true while the programme guide is the page on screen (the live preview plays over it) -->
         <field id="guideVisible" type="boolean" value="false" />
+        <!-- the channel playing in the preview window (its guide row is marked), and a request
+             to move the guide to a channel -->
+        <field id="playingChannel" type="integer" value="0" onChange="onPlayingChannel" />
+        <field id="focusChannel" type="integer" value="0" alwaysNotify="true" onChange="onFocusChannel" />
         <function name="takeFocus" />
         <function name="refresh" />
     </interface>

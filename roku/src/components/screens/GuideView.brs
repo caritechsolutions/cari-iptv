@@ -75,7 +75,7 @@ sub init()
         name.font = f2
         cells = g.createChild("Group")
         cells.translation = [m.TIMEX, 0]
-        m.rowNodes.Push({ group: g, logo: logo, num: num, name: name, cells: cells, pool: [] })
+        m.rowNodes.Push({ group: g, plate: plate, logo: logo, num: num, name: name, cells: cells, pool: [] })
     end for
 
     m.rows = []
@@ -86,6 +86,7 @@ sub init()
     m.fr = 0            ' focused channel (index into m.rows)
     m.fp = 0            ' focused programme (index into that channel's programmes)
     m.anchor = 0        ' the time the focus sits on; kept when moving between channels
+    m.wantChannel = 0   ' a channel to move to once the guide data is in
     m.clock.observeField("fire", "onClock")
 end sub
 
@@ -112,9 +113,45 @@ sub onData()
     m.fr = 0
     m.anchor = now
     pickProgramme()
-    render()
+    ' open on the channel that is playing in the preview window, if there is one
+    if m.wantChannel = 0 and m.top.playingId > 0 then m.wantChannel = m.top.playingId
+    if not goToChannel() then render()
     m.clock.control = "start"
 end sub
+
+sub onPlaying()
+    render()
+end sub
+
+sub onFocusChannel()
+    m.wantChannel = m.top.focusChannel
+    goToChannel()
+end sub
+
+' Move the highlight to the wanted channel, on the programme airing now, with a couple of
+' channels showing above it. False when there is nothing to do (yet).
+function goToChannel() as boolean
+    if m.wantChannel <= 0 or m.rows.Count() = 0 then return false
+    found = -1
+    for i = 0 to m.rows.Count() - 1
+        if m.rows[i].id = m.wantChannel then
+            found = i
+            exit for
+        end if
+    end for
+    m.wantChannel = 0
+    if found < 0 then return false
+    m.fr = found
+    first = found - 2
+    if first > m.rows.Count() - m.VISIBLE then first = m.rows.Count() - m.VISIBLE
+    if first < 0 then first = 0
+    m.topRow = first
+    m.anchor = nowSec()
+    m.viewStart = clampView(m.anchor)
+    pickProgramme()
+    render()
+    return true
+end function
 
 sub onActive()
     render()
@@ -178,6 +215,17 @@ sub render()
             if row.locked then
                 if numText <> "" then numText = numText + "  ·  "
                 numText = numText + "LOCKED"
+            end if
+            ' the channel playing in the preview window stands out in the channel column
+            playing = (m.top.playingId > 0 and row.id = m.top.playingId)
+            if playing then
+                rn.plate.color = HexColor(m.cfg.primary)
+                rn.num.color = "0xFFFFFFE6"
+                if numText <> "" then numText = numText + "  ·  "
+                numText = numText + "Watching"
+            else
+                rn.plate.color = HexColor(m.cfg.surface)
+                rn.num.color = "0xFFFFFF8C"
             end if
             rn.num.text = numText
             rn.name.text = row.title

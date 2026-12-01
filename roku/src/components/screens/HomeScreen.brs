@@ -258,6 +258,14 @@ sub onGuide(event as object)
     m.wantRows = false
 end sub
 
+sub onPlayingChannel()
+    m.guide.playingId = m.top.playingChannel
+end sub
+
+sub onFocusChannel()
+    if m.top.focusChannel > 0 then m.guide.focusChannel = m.top.focusChannel
+end sub
+
 sub onGuideSelected(event as object)
     it = event.getData()
     if it <> invalid then m.top.playRequest = it
