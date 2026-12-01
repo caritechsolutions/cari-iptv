@@ -19,6 +19,45 @@ sub init()
     m.veil.color = HexColor(m.cfg.background, "99")
     m.slideTimer = m.top.findNode("slideTimer")
     m.slideTimer.observeField("fire", "onSlide")
+
+    ' billboard parts
+    m.heroBadge = m.top.findNode("heroBadge")
+    m.heroBadge.color = HexColor(m.cfg.primary)
+    m.heroButtons = m.top.findNode("heroButtons")
+    m.heroDots = m.top.findNode("heroDots")
+    m.heroKeys = m.top.findNode("heroKeys")
+    m.heroButtonGroups = []
+    m.heroButtonPlates = []
+    m.heroButtonLabels = []
+    for each text in ["Play", "More Info"]
+        g = m.heroButtons.createChild("Group")
+        plate = g.createChild("Rectangle")
+        plate.height = 62
+        label = g.createChild("Label")
+        font = CreateObject("roSGNode", "Font")
+        font.uri = "font:BoldSystemFontFile"
+        font.size = 28
+        label.font = font
+        label.text = text
+        label.height = 62
+        label.vertAlign = "center"
+        label.translation = [32, 0]
+        m.heroButtonGroups.Push(g)
+        m.heroButtonPlates.Push(plate)
+        m.heroButtonLabels.Push(label)
+    end for
+    layoutHeroButtons()
+    m.heroDotNodes = []
+    for i = 0 to 11
+        d = m.heroDots.createChild("Rectangle")
+        d.height = 8
+        d.width = 14
+        d.visible = false
+        m.heroDotNodes.Push(d)
+    end for
+    m.hero = invalid
+    m.heroIndex = 0
+    m.heroCursor = 0
     m.meta.color = HexColor(m.cfg.primary)
 
     SetupRowList(m.rows, m.cfg)
@@ -122,8 +161,8 @@ sub openPage(index as integer)
     e = m.entries[index]
     if e.pageType <> "live_tv" then m.top.guideVisible = false
 
-    m.slideTimer.control = "stop"
-    m.veil.visible = true
+    hideHeroParts()
+    m.hero = invalid
     m.rows.visible = false
     m.guide.visible = false
     m.search.visible = false
@@ -225,31 +264,57 @@ sub onGuideSelected(event as object)
 end sub
 
 sub showRows(rows as object, note as string)
+    ' A slideshow that leads the page is drawn as a billboard above the rows, not as a row
+    m.hero = invalid
+    m.heroIndex = 0
+    if rows.Count() > 0 and rows[0].style = "hero" then
+        m.hero = rows[0]
+        rest = []
+        for i = 1 to rows.Count() - 1
+            rest.Push(rows[i])
+        end for
+        rows = rest
+    end if
     m.pageRows = rows
-    if rows.Count() = 0 then
+
+    if rows.Count() = 0 and m.hero = invalid then
         m.note.text = note
         m.note.visible = true
         m.rows.visible = false
         m.details.visible = false
-        if m.area = "rows" then focusNav()
+        hideHeroParts()
+        if m.area = "rows" or m.area = "hero" then focusNav()
         m.restore = invalid
         return
     end if
     m.note.visible = false
-
-    FillRowList(m.rows, rows)
-    ' after a refresh, go back to where the viewer was (if that card still exists)
-    at = [0, 0]
-    if m.restore <> invalid and RowItemAt(rows, m.restore[0], m.restore[1]) <> invalid then at = m.restore
-    m.restore = invalid
-    m.rows.jumpToRowItem = at
-    m.rows.visible = true
     m.details.visible = true
-    showDetails(at[0], at[1])
-    armSlideshow(at[0])
+
+    if rows.Count() > 0 then
+        FillRowList(m.rows, rows)
+        ' after a refresh, go back to where the viewer was (if that card still exists)
+        at = [0, 0]
+        if m.restore <> invalid and RowItemAt(rows, m.restore[0], m.restore[1]) <> invalid then at = m.restore
+        m.rows.jumpToRowItem = at
+        m.rows.visible = true
+    else
+        m.rows.visible = false
+    end if
+    wasInRows = (m.area = "rows" and m.restore <> invalid)
+    m.restore = invalid
+
     ' (not while another screen is on top of this one: it has the remote)
-    if m.top.visible and (m.area = "rows" or m.wantRows = true) then focusRows()
+    canFocus = m.top.visible and (m.area = "rows" or m.area = "hero" or m.wantRows = true)
     m.wantRows = false
+    if m.hero <> invalid and not wasInRows then
+        showHero(0)
+        if canFocus then focusHero()
+    else if rows.Count() > 0 then
+        hideHeroParts()
+        f = m.rows.rowItemFocused
+        if f <> invalid and f.Count() = 2 then showDetails(f[0], f[1]) else showDetails(0, 0)
+        if canFocus then focusRows()
+    end if
 end sub
 
 ' Called when something the rows show may have changed (watch progress, My List):
@@ -283,32 +348,140 @@ end function
 sub onItemFocused()
     f = m.rows.rowItemFocused
     if f = invalid or f.Count() < 2 then return
-    showDetails(f[0], f[1])
-    armSlideshow(f[0])
+    if m.area = "rows" then showDetails(f[0], f[1])
 end sub
 
-' ---------- slideshow (hero rows) ----------
-' While a hero row is the focused row, its picture fills the screen and it moves on to the
-' next title by itself. Any move by the viewer restarts the wait.
-sub armSlideshow(row as integer)
+' ---------- billboard (hero slideshow) ----------
+' As on the web: one large picture with the title, description, Play and More Info, and a
+' dot per slide. It moves on by itself while the remote is on it or on the menu.
+
+sub showHero(index as integer)
+    if m.hero = invalid then return
+    n = m.hero.items.Count()
+    if n = 0 then return
+    if index < 0 then index = n - 1
+    if index >= n then index = 0
+    m.heroIndex = index
+    it = m.hero.items[index]
+
+    kind = "MOVIE"
+    if it.type = "series" then kind = "TV SHOW"
+    if it.type = "channel" then kind = "LIVE"
+    if it.type = "custom" then kind = ""
+    if it.locked then
+        if kind <> "" then kind = kind + "   ·   "
+        kind = kind + "PREMIUM"
+    end if
+    m.heroBadge.text = kind
+    m.heroBadge.visible = true
+    m.title.text = it.title
+    m.meta.text = it.subtitle
+    m.synopsis.maxLines = 2
+    m.synopsis.text = it.synopsis
+    m.veil.visible = false
+    ' the picture changes at once: this is a slideshow, not a list being scrolled
+    m.backdropTimer.control = "stop"
+    m.pendingBackdrop = it.backdrop
+    if it.backdrop = "" then m.pendingBackdrop = it.image
+    applyBackdrop()
+
+    ' buttons
+    first = "Play"
+    if it.locked then first = "Subscribe"
+    if m.heroButtonLabels[0].text <> first then
+        m.heroButtonLabels[0].text = first
+        layoutHeroButtons()
+    end if
+    m.heroButtons.visible = true
+
+    ' dots
+    for i = 0 to m.heroDotNodes.Count() - 1
+        d = m.heroDotNodes[i]
+        d.visible = (i < n and n > 1)
+        if i = index then
+            d.color = "0xFFFFFFFF"
+            d.width = 34
+        else
+            d.color = "0xFFFFFF59"
+            d.width = 14
+        end if
+    end for
+    x = 0
+    for i = 0 to m.heroDotNodes.Count() - 1
+        d = m.heroDotNodes[i]
+        d.translation = [x, 0]
+        if d.visible then x = x + d.width + 10
+    end for
+    m.heroDots.visible = (n > 1)
+
+    paintHero()
+    armSlideshow()
+end sub
+
+sub hideHeroParts()
     m.slideTimer.control = "stop"
-    isHero = (row >= 0 and row < m.pageRows.Count() and m.pageRows[row].style = "hero")
-    m.veil.visible = not isHero
-    if not isHero then return
-    r = m.pageRows[row]
-    if r.auto <> true or r.items.Count() < 2 then return
-    m.slideTimer.duration = r.interval
+    m.heroBadge.visible = false
+    m.heroButtons.visible = false
+    m.heroDots.visible = false
+    m.synopsis.maxLines = 3
+    m.veil.visible = true
+end sub
+
+sub layoutHeroButtons()
+    x = 0
+    for i = 0 to 1
+        label = m.heroButtonLabels[i]
+        w = label.boundingRect().width + 64
+        m.heroButtonPlates[i].width = w
+        m.heroButtonGroups[i].translation = [x, 0]
+        x = x + w + 18
+    end for
+end sub
+
+sub paintHero()
+    for i = 0 to 1
+        if m.area = "hero" and i = m.heroCursor then
+            m.heroButtonPlates[i].color = HexColor(m.cfg.primary)
+            m.heroButtonLabels[i].color = "0xFFFFFFFF"
+        else
+            m.heroButtonPlates[i].color = "0xFFFFFF2E"
+            m.heroButtonLabels[i].color = "0xFFFFFFD9"
+        end if
+    end for
+end sub
+
+' The slideshow runs while the billboard is what the viewer is looking at
+sub armSlideshow()
+    m.slideTimer.control = "stop"
+    if m.hero = invalid or m.hero.items.Count() < 2 or m.hero.auto <> true then return
+    if m.area <> "hero" and m.area <> "nav" then return
+    m.slideTimer.duration = m.hero.interval
     m.slideTimer.control = "start"
 end sub
 
 sub onSlide()
-    if not m.top.visible or not m.rows.visible then return
-    f = m.rows.rowItemFocused
-    if f = invalid or f.Count() < 2 then return
-    row = f[0]
-    if row < 0 or row >= m.pageRows.Count() or m.pageRows[row].style <> "hero" then return
-    nextCol = (f[1] + 1) mod m.pageRows[row].items.Count()
-    m.rows.jumpToRowItem = [row, nextCol]    ' fires onItemFocused, which shows it and re-arms the timer
+    if not m.top.visible or m.hero = invalid then return
+    if m.area <> "hero" and m.area <> "nav" then return
+    showHero(m.heroIndex + 1)
+end sub
+
+sub focusHero()
+    m.area = "hero"
+    m.rows.drawFocusFeedback = false
+    m.heroKeys.setFocus(true)
+    showHero(m.heroIndex)
+    paintNav()
+end sub
+
+sub heroAction()
+    if m.hero = invalid then return
+    it = m.hero.items[m.heroIndex]
+    if it.type = "custom" then return
+    req = {}
+    req.Append(it)
+    ' Play starts the film; More Info (and Play on a show) opens its page
+    req.direct = (m.heroCursor = 0)
+    m.top.playRequest = req
 end sub
 
 sub showDetails(row as integer, col as integer)
@@ -385,6 +558,9 @@ function focusBody() as boolean
         m.area = "guide"
         m.guide.active = true
         m.guide.callFunc("takeFocus")
+    else if m.hero <> invalid and m.details.visible then
+        focusHero()
+        return true
     else if m.rows.visible then
         focusRows()
         return true
@@ -398,19 +574,29 @@ end function
 ' The menu takes focus on its own node (a sibling of the row list). Focusing this
 ' screen itself would leave the remote with the row list, which is its descendant.
 sub focusNav()
+    wasRows = (m.area = "rows")
     m.area = "nav"
     m.cursor = m.page
     m.rows.drawFocusFeedback = false
     m.guide.active = false
     m.nav.setFocus(true)
     paintNav()
+    ' with the remote on the menu the billboard is back in view, and rotating
+    if m.hero <> invalid and m.details.visible then
+        if wasRows then showHero(m.heroIndex)
+        paintHero()
+        armSlideshow()
+    end if
 end sub
 
 sub focusRows()
     m.area = "rows"
+    hideHeroParts()
     m.rows.drawFocusFeedback = true
     m.rows.setFocus(true)
     paintNav()
+    f = m.rows.rowItemFocused
+    if f <> invalid and f.Count() = 2 then showDetails(f[0], f[1]) else showDetails(0, 0)
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
@@ -436,6 +622,47 @@ function onKeyEvent(key as string, press as boolean) as boolean
             return true
         end if
         return false   ' Back on the menu leaves the app
+    end if
+
+    if m.area = "hero" then
+        n = m.hero.items.Count()
+        if key = "left" then
+            ' across the two buttons, then on to the previous slide
+            if m.heroCursor > 0 then
+                m.heroCursor = 0
+                paintHero()
+                armSlideshow()
+            else if n > 1 then
+                showHero(m.heroIndex - 1)
+            end if
+            return true
+        else if key = "right" then
+            if m.heroCursor < 1 then
+                m.heroCursor = 1
+                paintHero()
+                armSlideshow()
+            else if n > 1 then
+                m.heroCursor = 0
+                showHero(m.heroIndex + 1)
+            end if
+            return true
+        else if key = "OK" or key = "play" then
+            heroAction()
+            return true
+        else if key = "down" then
+            if m.rows.visible then focusRows()
+            return true
+        else if key = "up" or key = "back" then
+            focusNav()
+            return true
+        end if
+        return false
+    end if
+
+    ' from the rows: Up at the top row goes to the billboard when the page has one
+    if m.area = "rows" and key = "up" and m.hero <> invalid then
+        focusHero()
+        return true
     end if
 
     ' from the rows, guide or settings: Up at the top, or Back, returns to the menu

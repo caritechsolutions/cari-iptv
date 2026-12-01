@@ -98,6 +98,18 @@ end sub
 sub onPlayRequest(event as object)
     item = event.getData()
     if item = invalid then return
+    if item.type = "movie" and item.direct = true then
+        ' Play on the billboard: straight into the film
+        if item.locked = true then
+            lockedMessage()
+            return
+        end if
+        if m.playPending = true then return
+        m.playPending = true
+        m.zapDelta = 0
+        RunApi({ op: "playback", tag: "playback", type: "movie", id: item.id, startAt: 0, ent: m.ent }, "onPlayback")
+        return
+    end if
     if item.type = "movie" or item.type = "series" then
         openDetails(item.type, item.id)
         return

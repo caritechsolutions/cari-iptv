@@ -144,7 +144,7 @@ function RowsFromLayout(layout as dynamic, ctx as object) as object
                     ' slideshow: on unless the admin switched auto-rotate off
                     row.auto = (settings.auto_rotate = invalid or Truthy(settings.auto_rotate))
                     row.interval = Int2(settings.interval)
-                    if row.interval < 3 then row.interval = 6
+                    if row.interval < 3 then row.interval = 8
                     if row.interval > 60 then row.interval = 60
                 end if
                 rows.Push(row)
@@ -168,7 +168,7 @@ function HeroRowFromMovies(movies as dynamic, ctx as object) as dynamic
         end for
     end if
     if items.Count() = 0 then return invalid
-    return { title: "Featured", style: "hero", items: items, auto: true, interval: 6 }
+    return { title: "Featured", style: "hero", items: items, auto: true, interval: 8 }
 end function
 
 ' Channels grouped into one row per category, in the order categories first appear

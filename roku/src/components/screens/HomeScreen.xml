@@ -26,6 +26,9 @@
         <Poster id="logo" uri="pkg:/images/logo.png" width="240" height="80" translation="[90, 44]" loadDisplayMode="scaleToFit" />
         <Group id="nav" translation="[400, 62]" />
 
+        <Label id="heroBadge" translation="[92, 138]" visible="false">
+            <Font role="font" uri="font:BoldSystemFontFile" size="20" />
+        </Label>
         <Group id="details" translation="[90, 170]">
             <Label id="title" width="1300" maxLines="1">
                 <Font role="font" uri="font:BoldSystemFontFile" size="58" />
@@ -37,6 +40,10 @@
                 <Font role="font" uri="font:SystemFontFile" size="28" />
             </Label>
         </Group>
+
+        <Group id="heroButtons" translation="[90, 396]" visible="false" />
+        <Group id="heroDots" translation="[620, 424]" visible="false" />
+        <Group id="heroKeys" />
 
         <RowList id="rows" translation="[90, 470]" visible="false" />
         <GuideView id="guide" visible="false" />
@@ -60,6 +67,6 @@
         </Group>
 
         <Timer id="backdropTimer" repeat="false" duration="0.35" />
-        <Timer id="slideTimer" repeat="false" duration="6" />
+        <Timer id="slideTimer" repeat="false" duration="8" />
     </children>
 </component>
