@@ -5460,3 +5460,15 @@ img { max-width: 100%; display: block; }
 .live-badge.replay-badge::before {
     display: none;
 }
+
+/* A channel that cannot be played here (country, package): the reason, in the middle of the player */
+.live-blocked {
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+    left: 10%;
+    right: 10%;
+    padding: 1rem 1.25rem;
+    font-size: 1rem;
+    text-align: center;
+}

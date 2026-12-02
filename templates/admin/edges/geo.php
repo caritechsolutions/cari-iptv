@@ -123,6 +123,7 @@ $names = fn(string $list) => implode(', ', array_map(fn($c) => $countries[$c] ??
         <div class="card-header"><h3 class="card-title">Delivery</h3></div>
         <div class="card-body">
             <label style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.75rem"><input type="checkbox" id="dOn"<?= $config['enabled'] ? ' checked' : '' ?>> Send viewers to the edges (off: each channel's own address is given out, as before edges)</label>
+            <label style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.75rem"><input type="checkbox" id="dEnt"<?= $config['enforce_entitlement'] ? ' checked' : '' ?>> Check the viewer's package on the server before giving a channel's address (the apps already hide Play; this stops anyone going around them)</label>
             <div class="two">
                 <div class="form-group"><label class="form-label">A stream address stays valid for (hours)</label><input class="form-input" id="dHours" type="number" step="0.5" min="0.1" max="24" value="<?= $e(round($config['token_ttl'] / 3600, 2)) ?>"></div>
                 <div class="form-group"><label class="form-label">Shared answers are reused for (seconds)</label><input class="form-input" id="dShared" type="number" min="0" max="60" value="<?= (int) $config['shared_cache'] ?>">
@@ -182,7 +183,7 @@ $names = fn(string $list) => implode(', ', array_map(fn($c) => $countries[$c] ??
         document.getElementById('gNames').textContent = out.join(', ');
     });
     window.saveGeo = function () { post('/admin/edges/geo/save', { geo_mode: v('gMode'), geo_countries: v('gCountries'), geo_unknown: v('gUnknown'), local_country: v('gLocal'), ip_source: v('gSource') }).then(function (r) { done(r, true); }); };
-    window.saveDelivery = function () { post('/admin/edges/geo/save', { edge_delivery: document.getElementById('dOn').checked ? '1' : '0', token_hours: v('dHours'), shared_cache: v('dShared'), rate_play: v('dPlay'), rate_login: v('dLogin'), cert_dir: v('dCert') }).then(function (r) { done(r, true); }); };
+    window.saveDelivery = function () { post('/admin/edges/geo/save', { edge_delivery: document.getElementById('dOn').checked ? '1' : '0', enforce_entitlement: document.getElementById('dEnt').checked ? '1' : '0', token_hours: v('dHours'), shared_cache: v('dShared'), rate_play: v('dPlay'), rate_login: v('dLogin'), cert_dir: v('dCert') }).then(function (r) { done(r, true); }); };
     window.dropRule = function (id) { if (confirm('Remove this rule?')) post('/admin/edges/geo/rules/' + id + '/delete').then(function (r) { done(r, true); }); };
     window.addRule = function () {
         if (!picked) { note('Choose a title from the search results first.'); return; }

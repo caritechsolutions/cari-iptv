@@ -2294,6 +2294,22 @@ const CariApp = (function() {
         else if (e.key === 'ArrowRight') { replayJump(REPLAY_JUMP_SECONDS); e.preventDefault(); }
     }
 
+    /** Why this channel cannot be played here: stays on the player until another channel is chosen. */
+    function liveBlocked(text) {
+        clearBlocked();
+        const box = document.getElementById('livePlayerContainer');
+        if (!box) return;
+        const n = document.createElement('div');
+        n.id = 'liveBlocked';
+        n.className = 'live-replay-bar live-replay-notice live-blocked';
+        n.textContent = text;
+        box.appendChild(n);
+    }
+    function clearBlocked() {
+        const old = document.getElementById('liveBlocked');
+        if (old) old.remove();
+    }
+
     /** A short message over the player. */
     function liveNotice(text) {
         const box = document.getElementById('livePlayerContainer');
@@ -2405,6 +2421,7 @@ const CariApp = (function() {
     async function playLiveChannel(channel) {
         liveActiveChannelId = channel.id;
         clearReplay();
+        clearBlocked();
         hideShiftBar();
 
         // Update URL to preserve channel across refreshes (replaceState to avoid history spam)
@@ -2538,7 +2555,7 @@ const CariApp = (function() {
             if (err && err.code) {            // not available here, not in the package, too many requests
                 if (shakaPlayer) { try { await shakaPlayer.destroy(); } catch {} shakaPlayer = null; }
                 video.removeAttribute('src'); video.load();
-                liveNotice(err.message);
+                liveBlocked(err.message);
                 return;
             }
         }

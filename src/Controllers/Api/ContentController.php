@@ -101,7 +101,7 @@ class ContentController extends BaseApiController
             $this->error('Too many requests. Please wait a moment and try again.', 429, 'RATE_LIMITED');
         }
         // the same rule the apps apply before offering Play, enforced here as well
-        if (array_key_exists('is_free', $channel) && !$channel['is_free'] && $uid > 0) {
+        if ($cfg['enforce_entitlement'] && array_key_exists('is_free', $channel) && !$channel['is_free'] && $uid > 0) {
             $ent = $this->service->getSubscriberEntitlements($uid);
             $locked = empty($ent['has_subscription'])
                 || (!empty($channel['is_restricted']) && !in_array((int) $channel['id'], $ent['channels'] ?? [], true));

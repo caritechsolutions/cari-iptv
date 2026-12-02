@@ -50,6 +50,7 @@ class EdgeService
                 'rate_play' => max(0, (int) ($g['rate_play'] ?? 90)),
                 'rate_login' => max(0, (int) ($g['rate_login'] ?? 120)),
                 'shared_cache' => max(0, min(60, (int) ($g['shared_cache'] ?? 5))),
+                'enforce_entitlement' => ($g['enforce_entitlement'] ?? '1') !== '0',
             ];
         }
         return $this->cfg;
@@ -57,7 +58,7 @@ class EdgeService
 
     public function saveConfig(array $in): void
     {
-        $allowed = ['edge_delivery', 'token_ttl', 'geo_mode', 'geo_countries', 'geo_unknown', 'local_country', 'ip_source', 'cert_dir', 'rate_play', 'rate_login', 'shared_cache'];
+        $allowed = ['edge_delivery', 'token_ttl', 'geo_mode', 'geo_countries', 'geo_unknown', 'local_country', 'ip_source', 'cert_dir', 'rate_play', 'rate_login', 'shared_cache', 'enforce_entitlement'];
         foreach ($allowed as $k) {
             if (array_key_exists($k, $in)) {
                 $v = is_array($in[$k]) ? implode(',', $in[$k]) : (string) $in[$k];
