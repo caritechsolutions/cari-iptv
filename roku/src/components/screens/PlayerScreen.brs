@@ -83,6 +83,7 @@ sub init()
     m.breaksAsked = false
     m.adSettings = invalid   ' when banners and tickers appear (fetched once)
     m.subsOn = false
+    m.restart = invalid     ' the programme Rewind would start again on live TV
 
     m.url = ""
     m.live = false
@@ -133,7 +134,8 @@ sub onContent()
     if c.startAt <> invalid then startAt = c.startAt
     m.resumeAt = startAt
 
-    if c.live = true or m.top.mini then
+    if c.live = true or m.top.mini or c.type = "timeshift" then
+        ' live TV, the guide's preview and replayed TV start straight away
         startContent(c, startAt)
         return
     end if
@@ -151,7 +153,7 @@ end sub
 function adContext(c as object) as object
     ctx = { contentType: "vod", contentId: c.id, channelId: 0, categoryId: 0 }
     if c.type = "episode" then ctx.contentType = "episode"
-    if c.live = true then
+    if c.live = true or c.type = "timeshift" then
         ctx.contentType = "live"
         ctx.contentId = 0
         ctx.channelId = c.id
@@ -208,6 +210,16 @@ sub startContent(c as object, startAt as integer)
         m.top.findNode("now").text = nowText
         nextText = ""
         if c.nxt <> invalid and c.nxt <> "" then nextText = "Next:  " + c.nxt
+        ' a channel that keeps its past: the programme on now can be started again
+        m.restart = invalid
+        if c.shift <> invalid and c.shift > 0 and c.nowStart <> invalid and c.nowStart > 0 then
+            nowS = CreateObject("roDateTime").AsSeconds()
+            if c.nowStart < nowS and c.nowStart >= nowS - c.shift * 3600 + 120 then
+                m.restart = { id: c.id, start: c.nowStart, title: c.now }
+                if nextText <> "" then nextText = nextText + "          "
+                nextText = nextText + "Rewind: restart this programme"
+            end if
+        end if
         m.top.findNode("nxt").text = nextText
         m.nowStart = 0
         m.nowEnd = 0
@@ -668,7 +680,7 @@ sub onPosition()
     if m.osd.visible then updateOsd()
 
     ' advert breaks: ask where they are once the length is known, then watch for them
-    if not m.breaksAsked and m.video.duration > 0 then
+    if not m.breaksAsked and m.video.duration > 0 and m.item.type <> "timeshift" then
         m.breaksAsked = true
         RunApi({ op: "adBreaks", tag: m.adSeq.ToStr(), type: m.item.type, id: m.item.id, duration: Int(m.video.duration) }, "onAdBreaks")
     end if
@@ -890,6 +902,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
             else
                 m.top.zap = -1
             end if
+        else if (key = "rewind" or key = "replay") and m.restart <> invalid then
+            m.top.findNode("now").text = "Starting " + m.restart.title + " from the beginning..."
+            showBanner()
+            m.top.restartRequest = m.restart
         else if key = "OK" or key = "options" then
             if m.banner.visible then
                 hideBanner()

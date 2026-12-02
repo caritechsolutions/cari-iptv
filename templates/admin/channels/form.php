@@ -366,7 +366,7 @@
                         <label class="form-label" for="catchup_days">Catchup Duration</label>
                         <input type="number" id="catchup_days" name="catchup_days" class="form-input"
                                value="<?= htmlspecialchars($channel['catchup_days'] ?? 0) ?>" min="0">
-                        <small class="form-help">Set to 0 to disable catchup</small>
+                        <small class="form-help">How far back viewers can restart and replay programmes. Set to 0 to disable. Works for channels whose stream comes from the packager (a stream address ending in <code>/live/master.m3u8</code>); the packager must keep at least this long.</small>
                     </div>
                     <div class="form-group">
                         <label class="form-label" for="catchup_period_type">Period</label>

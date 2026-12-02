@@ -306,3 +306,17 @@ Notes: only the SHA-256 of `device_code` is stored; codes are single use and
 last 15 minutes; the code alphabet has no vowels or look-alike characters;
 10 wrong codes in 15 minutes locks approval for that viewer. `/login?next=/link?code=…`
 returns the viewer to the link page after signing in (same-site paths only).
+
+
+## 14. Live TV timeshift (start-over and catch-up)
+
+- `GET /api/v1/channels` and `/channels/{id}` now include `timeshift_hours` (0 = off). It is the
+  channel's existing Catchup / Time-Shift setting, reported only when the channel's stream comes
+  from the caripack packager (`stream_url` ending in `/live/master.m3u8`).
+- `GET /api/v1/channels/{id}/timeshift?start=UNIX[&end=UNIX]` returns `{mode, start, end, url, live_url}`.
+  `mode` is `catchup` when `end` has passed (a closed recording with a seek bar), otherwise
+  `startover` (begins at `start`, carries on into live). Errors: `NOT_AVAILABLE`, `TOO_OLD`,
+  `BAD_REQUEST`. Apps must ask this endpoint for the address and not build it themselves, so that
+  access tokens can be added here later.
+- `GET /api/v1/epg` accepts `past_hours` (1 to 168, default 3) so guides can reach back.
+- No migration: the `catchup_days` / `catchup_period_type` columns already existed.

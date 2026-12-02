@@ -358,7 +358,20 @@ function focusedProgramme() as dynamic
     row = m.rows[m.fr]
     if m.fp >= row.programmes.Count() then return invalid
     p = row.programmes[m.fp]
-    return { title: p.title, desc: p.desc, start: p.start, dur: p.dur, channelId: row.id, channelTitle: row.title, locked: row.locked, filler: p.filler }
+    out = { title: p.title, desc: p.desc, start: p.start, dur: p.dur, channelId: row.id, channelTitle: row.title, locked: row.locked, filler: p.filler,
+            shift: 0, realStart: 0, realEnd: 0 }
+    if row.shift <> invalid then out.shift = row.shift
+    if p.realStart <> invalid then out.realStart = p.realStart
+    if p.realEnd <> invalid then out.realEnd = p.realEnd
+    return out
+end function
+
+' A programme that has already begun on a channel that keeps its past: it can be replayed
+function canReplay(p as dynamic) as boolean
+    if p = invalid or p.filler = true or p.locked = true then return false
+    if p.shift <= 0 or p.realStart <= 0 then return false
+    now = nowSec()
+    return p.realStart < now and p.realStart >= now - p.shift * 3600 + 120
 end function
 
 sub lookUpFocused()
@@ -475,7 +488,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
         p = focusedProgramme()
         if p <> invalid and not p.filler then
             known = m.extra[LCase(p.title)]
-            if known = invalid then
+            if canReplay(p) then
+                ' its page has the Restart / Watch from the start button, enriched or not
+                m.top.infoRequest = p
+            else if known = invalid then
                 ' not looked up yet: ask now, and open the page if something comes back
                 m.infoWanted = LCase(p.title)
                 m.rest.control = "stop"
@@ -487,6 +503,13 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return true
 
     else if key = "OK" or key = "play" then
+        ' a programme that has finished and can still be replayed opens its page (Watch from
+        ' the start); anything else tunes the channel
+        p = focusedProgramme()
+        if p <> invalid and canReplay(p) and p.realEnd <= nowSec() then
+            m.top.infoRequest = p
+            return true
+        end if
         row = m.rows[m.fr]
         m.top.selected = { type: "channel", id: row.id, title: row.title, locked: row.locked, fromGuide: true }
         return true

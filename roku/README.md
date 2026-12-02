@@ -88,3 +88,19 @@ certification pass.
   `curl -d '' 'http://<tv-ip>:8060/launch/dev?contentId=12&mediaType=movie'` (app closed) and
   `.../input?contentId=12&mediaType=movie` (app running).
 - Layout sections not drawn on Roku: `text_divider`, `packages_list`.
+
+## Timeshift: restart and replay (0.7.0)
+
+- A channel offers timeshift when its admin "Catchup / Time-Shift" duration is above 0 **and** its
+  stream comes from the caripack packager (`.../NAME/live/master.m3u8`). The API then reports
+  `timeshift_hours` on the channel.
+- **Guide:** it reaches back as far as the longest timeshift (up to a day). OK on a programme that
+  has finished and can still be replayed opens its page; `*` opens the page of any replayable
+  programme, enriched or not.
+- **Programme page:** "Watch from the start" (catch-up of a finished programme) or "Restart"
+  (start-over of the one on air), beside "Watch CHANNEL live".
+- **Live TV:** Rewind (or Instant Replay) restarts the programme that is on; the banner says so.
+- Replayed TV plays with the film controls (seek bar, pause). No resume point is kept and no
+  pre-roll is shown.
+- The address comes from `GET /channels/{id}/timeshift?start=&end=`, so tokens can be added there
+  later without changing the app.

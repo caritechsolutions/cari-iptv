@@ -84,6 +84,36 @@ class ContentController extends BaseApiController
         ]);
     }
 
+    /**
+     * GET /api/v1/channels/{id}/timeshift?start=UNIX[&end=UNIX]
+     * The address that plays a channel from a past moment: start-over (no end, or an
+     * end still to come) or catch-up (an end that has passed).
+     */
+    public function channelTimeshift(string $id): void
+    {
+        $channel = $this->service->getChannel((int) $id);
+        if (!$channel) {
+            $this->notFound('Channel not found');
+        }
+        $start = (int) $this->query('start', 0);
+        $endRaw = $this->query('end', null);
+        $end = ($endRaw === null || $endRaw === '') ? null : (int) $endRaw;
+
+        $r = ContentApiService::timeshiftAddress($channel, $start, $end, time());
+        if (!$r['ok']) {
+            $this->error($r['message'], $r['code'] === 'BAD_REQUEST' ? 400 : 404, $r['code']);
+        }
+        $this->ok([
+            'channel_id' => (int) $channel['id'],
+            'channel_name' => $channel['name'],
+            'mode' => $r['mode'],
+            'start' => $r['start'],
+            'end' => $r['end'],
+            'url' => $r['url'],
+            'live_url' => $channel['stream_url'],
+        ]);
+    }
+
     // =========================================================================
     // MOVIES
     // =========================================================================

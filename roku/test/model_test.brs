@@ -203,6 +203,24 @@ sub main()
     pn = ProgrammeDetails(invalid, prog, ctx)
     check("programme info: none cached keeps the guide's own details", not pn.enriched and pn.title = "Scarface" and pn.synopsis = "From the guide." and pn.rows.Count() = 0 and pn.poster = "")
 
+    ' ---- timeshift: replaying what has aired
+    check("guide: programmes keep their true times through clipping", p1[0].realStart = t0 - 3600 and p1[0].realEnd = t0 + 1800 and g[0].shift = 0)
+    gts = BuildGuide(ParseJson("[{""id"":1,""name"":""One"",""is_free"":true,""timeshift_hours"":24}]"), gep, ctx, t0, t0 + 4 * 3600)
+    check("guide: a channel's timeshift hours", gts[0].shift = 24)
+    ti = IsoToSeconds("2026-11-30T14:00:00Z")     ' whole numbers, as the app has them
+    nowT = ti + 2 * 3600
+    aired = { shift: 24, realStart: ti - 3600, realEnd: ti + 1800, filler: false }
+    ra = ReplayOf(aired, nowT)
+    check("replay: a finished programme is catch-up", ra <> invalid and ra.start = ti - 3600 and ra.finish = ti + 1800 and ra.label = "Watch from the start")
+    ro = ReplayOf({ shift: 24, realStart: nowT - 600, realEnd: nowT + 1200 }, nowT)
+    check("replay: a programme on air is start-over", ro <> invalid and ro.finish = 0 and ro.label = "Restart")
+    check("replay: not yet started, too old, no timeshift, filler", ReplayOf({ shift: 24, realStart: nowT + 60, realEnd: nowT + 600 }, nowT) = invalid and ReplayOf({ shift: 2, realStart: nowT - 3 * 3600, realEnd: nowT - 2 * 3600 }, nowT) = invalid and ReplayOf({ shift: 0, realStart: nowT - 600, realEnd: nowT + 600 }, nowT) = invalid and ReplayOf({ shift: 24, realStart: nowT - 600, realEnd: nowT + 600, filler: true }, nowT) = invalid)
+    ctxNow = { base: base, ent: ent, adult: true, now: nowT }
+    pr = ProgrammeDetails(invalid, { title: "News", desc: "", start: ti, dur: 1800, channelId: 12, channelTitle: "BET", locked: false, shift: 24, realStart: ti - 3600, realEnd: ti + 1800 }, ctxNow)
+    check("programme page: an aired programme offers replay and live", pr.replay <> invalid and pr.replay.finish = ti + 1800 and pr.playLabel = "Watch BET live" and Instr(1, pr.meta, ClockLabel(ti - 3600)) = 1)
+    pl = ProgrammeDetails(invalid, { title: "News", desc: "", start: ti, dur: 1800, channelId: 12, channelTitle: "BET", locked: true, shift: 24, realStart: ti - 3600, realEnd: ti + 1800 }, ctxNow)
+    check("programme page: locked channel offers no replay; no clock no replay", pl.replay = invalid and pn.replay = invalid)
+
     ' ---- the remaining layout sections
     lay2 = ParseJson("{""sections"":[" + "{""section_type"":""continue_watching"",""title"":"""",""settings"":{}}," + "{""section_type"":""banner"",""title"":""Promo"",""settings"":{""image_url"":""/uploads/layout/b.webp"",""link_url"":""/watch/movie/12"",""link_type"":""url""}}," + "{""section_type"":""banner"",""title"":""x"",""settings"":{""image_url"":""""}}," + "{""section_type"":""category_grid"",""title"":""Browse"",""settings"":{}}," + "{""section_type"":""trending_now"",""title"":"""",""settings"":{""card_style"":""backdrop"",""max_items"":2}}," + "{""section_type"":""text_divider"",""title"":""More""}]}")
     r2 = RowsFromLayout(lay2, ctx)

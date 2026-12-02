@@ -99,6 +99,14 @@ sub buildButtons()
     else if d.type = "programme" then
         if d.locked then
             defs.Push({ name: "locked", label: "Subscription needed" })
+        else if d.replay <> invalid and d.replay.finish > 0 then
+            ' it has aired: replay it, or go to the channel as it is now
+            defs.Push({ name: "replay", label: d.replay.label })
+            defs.Push({ name: "watch", label: d.playLabel })
+        else if d.replay <> invalid then
+            ' it is on now: join it live, or start it again
+            defs.Push({ name: "watch", label: d.playLabel })
+            defs.Push({ name: "replay", label: d.replay.label })
         else
             defs.Push({ name: "watch", label: d.playLabel })
         end if
@@ -206,6 +214,8 @@ sub activate()
     d = m.d
     if b.name = "locked" then
         m.top.playRequest = { type: d.type, id: d.id, startAt: 0, locked: true, title: d.title }
+    else if b.name = "replay" then
+        m.top.playRequest = { type: "timeshift", id: d.id, start: d.replay.start, finish: d.replay.finish, startAt: 0, locked: false, title: d.title }
     else if b.name = "watch" then
         ' a guide programme: tune its channel
         m.top.playRequest = { type: "channel", id: d.id, startAt: 0, locked: false, title: d.title }

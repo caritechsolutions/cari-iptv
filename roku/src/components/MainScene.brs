@@ -31,6 +31,7 @@ sub init()
     m.detailStack = []       ' pages under the one on screen (title -> cast member -> title ...)
     m.player.observeField("progress", "onProgress")
     m.player.observeField("playNext", "onPlayNext")
+    m.player.observeField("restartRequest", "onRestartRequest")
     m.previewId = 0      ' channel playing in the guide's preview window (0 = none)
     m.zapDelta = 0
     m.zapTries = 0
@@ -266,7 +267,21 @@ sub onDetailsPlay(event as object)
     if m.playPending = true then return
     m.playPending = true
     m.zapDelta = 0
+    if item.type = "timeshift" then
+        ' a programme from its start: start-over of what is on, or catch-up of what has aired
+        RunApi({ op: "timeshift", tag: "playback", id: item.id, start: item.start, finish: item.finish, title: item.title }, "onPlayback")
+        return
+    end if
     RunApi({ op: "playback", tag: "playback", type: item.type, id: item.id, startAt: item.startAt, ent: m.ent }, "onPlayback")
+end sub
+
+' Rewind pressed on live TV: the programme that is on, from its start
+sub onRestartRequest(event as object)
+    item = event.getData()
+    if item = invalid or m.screen <> "player" or m.playPending = true then return
+    m.playPending = true
+    m.zapDelta = 0
+    RunApi({ op: "timeshift", tag: "playback", id: item.id, start: item.start, finish: 0, title: item.title }, "onPlayback")
 end sub
 
 sub onListChanged()
@@ -277,6 +292,7 @@ end sub
 sub onProgress(event as object)
     p = event.getData()
     if p = invalid then return
+    if p.type = "timeshift" then return      ' replayed TV has no resume point to keep
     m.dirty = true
     RunApi({ op: "progress", tag: "progress", type: p.type, id: p.id, position: p.position, duration: p.duration }, "onProgressSaved")
 end sub

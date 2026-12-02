@@ -335,13 +335,15 @@ function BuildGuide(channels as dynamic, groups as dynamic, ctx as object, start
     for each c in channels
         it = MakeItem("channel", c, ctx)
         if it <> invalid then
-            row = { id: it.id, title: it.title, image: it.image, locked: it.locked, number: Int2(c.channel_number), programmes: [] }
+            row = { id: it.id, title: it.title, image: it.image, locked: it.locked, number: Int2(c.channel_number), shift: Int2(c.timeshift_hours), programmes: [] }
             cursor = startSec
             list = byChannel[Str2(c.id)]
             if IsArr(list) then
                 for each p in list
                     s = IsoToSeconds(p.start_time)
                     e = IsoToSeconds(p.end_time)
+                    realStart = s      ' the guide clips to its window; replay needs the true times
+                    realEnd = e
                     if s > 0 and e > cursor and s < endSec then
                         if s < cursor then s = cursor
                         if e > endSec then e = endSec
@@ -349,7 +351,7 @@ function BuildGuide(channels as dynamic, groups as dynamic, ctx as object, start
                             if s > cursor then AddFiller(row.programmes, cursor, s, it.title)
                             title = Str2(p.title)
                             if title = "" then title = it.title
-                            row.programmes.Push({ title: title, desc: Str2(p.description), start: s, dur: e - s, filler: false })
+                            row.programmes.Push({ title: title, desc: Str2(p.description), start: s, dur: e - s, filler: false, realStart: realStart, realEnd: realEnd })
                             cursor = e
                         end if
                     end if
@@ -748,10 +750,18 @@ end function
 function ProgrammeDetails(info as dynamic, p as object, ctx as object) as object
     d = { type: "programme", id: Int2(p.channelId), title: Str2(p.title), meta: "", synopsis: Str2(p.desc), poster: "", backdrop: "",
           starring: "", director: "", locked: (p.locked = true), inList: false, hasStream: true, resumeAt: 0, seasons: [], playEpisodeId: 0,
-          playLabel: "Watch " + Str2(p.channelTitle), rows: [], enriched: false }
+          playLabel: "Watch " + Str2(p.channelTitle), rows: [], enriched: false, replay: invalid }
+    d.replay = ReplayOf(p, Int2(ctx.now))
+    if d.locked then d.replay = invalid
+    if d.replay <> invalid and d.replay.finish > 0 then d.playLabel = "Watch " + Str2(p.channelTitle) + " live"
     parts = []
     start = Int2(p.start)
-    if start > 0 then parts.Push(ClockLabel(start) + " - " + ClockLabel(start + Int2(p.dur)))
+    finish = start + Int2(p.dur)
+    if Int2(p.realStart) > 0 and Int2(p.realEnd) > Int2(p.realStart) then
+        start = Int2(p.realStart)
+        finish = Int2(p.realEnd)
+    end if
+    if start > 0 then parts.Push(ClockLabel(start) + " - " + ClockLabel(finish))
     if Str2(p.channelTitle) <> "" then parts.Push(Str2(p.channelTitle))
 
     mt = invalid
@@ -782,6 +792,24 @@ function ProgrammeDetails(info as dynamic, p as object, ctx as object) as object
     end if
     d.meta = parts.Join("  ·  ")
     return d
+end function
+
+' ---------- timeshift ----------
+
+' Whether a guide programme can be played from its start: one that has begun, on a channel
+' with timeshift, no older than the channel keeps. finish = 0 for a programme still on air
+' (start-over, carrying on into live TV); otherwise catch-up of a finished programme.
+' p = { shift (hours), realStart, realEnd }
+function ReplayOf(p as dynamic, now as integer) as dynamic
+    if not IsAA(p) or p.filler = true then return invalid
+    shift = Int2(p.shift)
+    rs = Int2(p.realStart)
+    re = Int2(p.realEnd)
+    if shift <= 0 or rs <= 0 or now <= 0 or re <= rs then return invalid
+    if rs >= now then return invalid                       ' not started yet
+    if rs < now - shift * 3600 + 120 then return invalid   ' older than the channel keeps
+    if re <= now then return { start: rs, finish: re, label: "Watch from the start" }
+    return { start: rs, finish: 0, label: "Restart" }
 end function
 
 ' ---------- adverts ----------

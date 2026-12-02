@@ -29,6 +29,7 @@ class EpgController extends BaseApiController
             'date' => null,
             'tz' => null,
             'limit' => 200, // per channel
+            'past_hours' => 3, // how far back, for replaying what has aired
         ]);
 
         try {

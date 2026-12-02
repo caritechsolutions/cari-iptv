@@ -132,6 +132,7 @@ $router->group(['prefix' => 'api/v1'], function ($router) {
     // Channels
     $router->get('/channels', [ContentController::class, 'channels'], ['api_auth']);
     $router->get('/channels/{id}', [ContentController::class, 'channel'], ['api_auth']);
+    $router->get('/channels/{id}/timeshift', [ContentController::class, 'channelTimeshift'], ['api_auth']);
 
     // Movies
     $router->get('/movies', [ContentController::class, 'movies'], ['api_auth']);

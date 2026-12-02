@@ -200,6 +200,7 @@ function LoadPlayback(req as object, cfg as object) as object
     data = { url: url, title: title, live: (ctype = "channel"), type: ctype, id: id, number: 0, logo: "", now: "", nxt: "", nowStart: 0, nowEnd: 0,
              startAt: Int2(req.startAt), nextEpisodeId: 0, nextTitle: "", seriesId: 0, introStart: -1, introEnd: -1, creditsStart: -1 }
     data.subtitles = []
+    data.shift = 0
     data.categoryId = Int2(c.category_id)
     if ctype <> "channel" then
         data.subtitles = SubtitleTracks(c.subtitles, cfg.apiBase)
@@ -216,6 +217,7 @@ function LoadPlayback(req as object, cfg as object) as object
         data.nxt = nn.nxt
         data.nowStart = nn.nowStart
         data.nowEnd = nn.nowEnd
+        data.shift = Int2(c.timeshift_hours)     ' hours this channel can be played back
     else if ctype = "episode" then
         data.seriesId = Int2(c.series_id)
         if IsAA(c.next_episode) and Str2(c.next_episode.stream_url) <> "" then
@@ -295,7 +297,7 @@ end function
 ' title (poster, description, cast). Without any, the guide's own details are shown.
 ' req.programme = { title, desc, start, dur, channelId, channelTitle, locked }
 function LoadProgramme(req as object, cfg as object) as object
-    ctx = { base: cfg.apiBase, ent: req.ent, adult: true }
+    ctx = { base: cfg.apiBase, ent: req.ent, adult: true, now: CreateObject("roDateTime").AsSeconds() }
     p = req.programme
     if not IsAA(p) then return { ok: false, status: 400, code: "BAD_REQUEST", message: "Nothing to show." }
     xfer = CreateObject("roUrlTransfer")
@@ -328,17 +330,41 @@ function LoadGuide(req as object, cfg as object) as object
 
     ch = ApiCall({ path: "/channels?limit=1000" }, cfg)
     if not ch.ok then return ch
-    epg = ApiCall({ path: "/epg?limit=120" }, cfg)
+    ' how far back the guide reaches: three hours, or as far as a channel can be replayed
+    ' (up to a day; older programmes are reached from the channel itself)
+    back = 3
+    if IsArr(ch.data) then
+        for each c in ch.data
+            if IsAA(c) and Int2(c.timeshift_hours) > back then back = Int2(c.timeshift_hours)
+        end for
+    end if
+    if back > 24 then back = 24
+    epg = ApiCall({ path: "/epg?limit=200&past_hours=" + back.ToStr() }, cfg)
     if not epg.ok and (epg.code = "UNAUTHORIZED" or epg.code = "NETWORK") then return epg
 
     now = CreateObject("roDateTime").AsSeconds()
-    startSec = ((now \ 3600) - 3) * 3600      ' whole-number division: see AddFiller
-    endSec = startSec + 27 * 3600
+    startSec = ((now \ 3600) - back) * 3600      ' whole-number division: see AddFiller
+    endSec = startSec + (back + 24) * 3600
     rows = BuildGuide(ch.data, epg.data, ctx, startSec, endSec)
 
     note = ""
     if rows.Count() = 0 then note = "No channels to show yet."
     return { ok: true, status: 200, code: "", message: "", data: { startSec: startSec, endSec: endSec, rows: rows, note: note } }
+end function
+
+' A channel from a moment in the past: start-over of what is on, or catch-up of what has aired.
+' req = { id (channel), start, finish (0 = still on air), title }
+function LoadTimeshift(req as object, cfg as object) as object
+    path = "/channels/" + Int2(req.id).ToStr() + "/timeshift?start=" + Int2(req.start).ToStr()
+    if Int2(req.finish) > 0 then path = path + "&end=" + Int2(req.finish).ToStr()
+    r = ApiCall({ path: path }, cfg)
+    if not r.ok then return r
+    if not IsAA(r.data) or Str2(r.data.url) = "" then return { ok: false, status: 404, code: "NOT_FOUND", message: "That programme is not available to replay." }
+    title = Str2(req.title)
+    if title = "" then title = Str2(r.data.channel_name)
+    data = { url: Str2(r.data.url), title: title, live: false, type: "timeshift", id: Int2(req.id), number: 0, logo: "", now: "", nxt: "", nowStart: 0, nowEnd: 0,
+             startAt: 0, nextEpisodeId: 0, nextTitle: "", seriesId: 0, introStart: -1, introEnd: -1, creditsStart: -1, subtitles: [], categoryId: 0, shift: 0 }
+    return { ok: true, status: 200, code: "", message: "", data: data }
 end function
 
 ' Which video codecs an HLS master playlist offers

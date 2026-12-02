@@ -17,6 +17,8 @@
         <field id="progress" type="assocarray" alwaysNotify="true" />
         <!-- the viewer (or the countdown) asked for the next episode: its id -->
         <field id="playNext" type="integer" value="0" alwaysNotify="true" />
+        <!-- Rewind on live TV: { id (channel), start, title } of the programme to start again -->
+        <field id="restartRequest" type="assocarray" alwaysNotify="true" />
         <function name="takeFocus" />
         <function name="stopPlayback" />
     </interface>

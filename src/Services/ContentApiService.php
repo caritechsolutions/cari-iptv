@@ -320,6 +320,7 @@ class ContentApiService
             "SELECT c.id, c.name, c.slug, c.logo_url, c.stream_url,
                     c.epg_channel_id, c.category_id, c.country,
                     c.is_hd, c.is_adult, c.channel_number, c.sort_order, c.updated_at,
+                    c.catchup_days, c.catchup_period_type,
                     c.available_without_purchase = 1 as is_free,
                     cat.name as category_name,
                     (SELECT 1 FROM content_group_items cgi WHERE cgi.content_type = 'channel' AND cgi.content_id = c.id LIMIT 1) IS NOT NULL as is_restricted
@@ -347,6 +348,7 @@ class ContentApiService
             $channel['is_restricted'] = (bool) ($channel['is_restricted'] ?? false);
             $channel['is_free'] = (bool) ($channel['is_free'] ?? $channel['available_without_purchase'] ?? false);
             $channel['content_type'] = 'channel';
+            $channel['timeshift_hours'] = self::timeshiftInfo($channel)['hours'];
         }
 
         $total = $this->db->fetch(
@@ -360,6 +362,65 @@ class ContentApiService
             'limit' => $limit,
             'offset' => $offset,
         ];
+    }
+
+    // =========================================================================
+    // TIMESHIFT (start-over and catch-up of live channels)
+    // =========================================================================
+
+    /**
+     * How far back a channel can be played, and where its recordings are served.
+     *
+     * The hours come from the channel's Catchup / Time-Shift setting in the admin.
+     * Only a channel whose stream comes from a caripack packager can be played back
+     * in time: its live address ends in /NAME/live/master.m3u8, and the recordings
+     * are served from the same place.
+     *
+     * @return array{hours:int, base:?string}
+     */
+    public static function timeshiftInfo(array $channel): array
+    {
+        $n = (int) ($channel['catchup_days'] ?? 0);
+        $hours = $n > 0 ? ((($channel['catchup_period_type'] ?? 'days') === 'hours') ? $n : $n * 24) : 0;
+        $base = null;
+        if (preg_match('#^(https?://[^?\s]+)/live/master\.m3u8$#', trim((string) ($channel['stream_url'] ?? '')), $m)) {
+            $base = $m[1];
+        }
+        if ($base === null) {
+            $hours = 0;
+        }
+        return ['hours' => $hours, 'base' => $base];
+    }
+
+    /**
+     * The address that plays a channel from a moment in the past.
+     *
+     * With an end that has already passed: catch-up, a closed recording with a seek bar.
+     * Otherwise: start-over, which begins at $start and carries on into live TV.
+     *
+     * @return array{ok:bool, code?:string, message?:string, url?:string, mode?:string, start?:int, end?:?int}
+     */
+    public static function timeshiftAddress(array $channel, int $start, ?int $end, int $now): array
+    {
+        $ts = self::timeshiftInfo($channel);
+        if ($ts['hours'] <= 0) {
+            return ['ok' => false, 'code' => 'NOT_AVAILABLE', 'message' => 'This channel cannot be played back in time.'];
+        }
+        if ($start <= 0 || $start >= $now) {
+            return ['ok' => false, 'code' => 'BAD_REQUEST', 'message' => 'The start time must be in the past.'];
+        }
+        if ($end !== null && $end <= $start) {
+            return ['ok' => false, 'code' => 'BAD_REQUEST', 'message' => 'The end time must be after the start time.'];
+        }
+        if ($start < $now - $ts['hours'] * 3600) {
+            return ['ok' => false, 'code' => 'TOO_OLD', 'message' => 'That programme is no longer available to replay.'];
+        }
+        if ($end !== null && $end <= $now) {
+            return ['ok' => true, 'mode' => 'catchup', 'start' => $start, 'end' => $end,
+                    'url' => $ts['base'] . '/' . $start . '-' . $end . '/master.m3u8'];
+        }
+        return ['ok' => true, 'mode' => 'startover', 'start' => $start, 'end' => $end,
+                'url' => $ts['base'] . '/from-' . $start . '/master.m3u8'];
     }
 
     public function getChannel(int $id): ?array
@@ -393,6 +454,7 @@ class ContentApiService
 
         $channel['is_free'] = (bool) ($channel['is_free'] ?? $channel['available_without_purchase'] ?? false);
         $channel['content_type'] = 'channel';
+        $channel['timeshift_hours'] = self::timeshiftInfo($channel)['hours'];
 
         // Get current EPG programme (table is epg_programs)
         $channel['now_playing'] = $this->safeQuery(fn() => $this->db->fetch(
@@ -969,7 +1031,9 @@ class ContentApiService
             $params[] = $dayStart;
             $params[] = $dayEnd;
         } else {
-            $where[] = "p.end_time > DATE_SUB(NOW(), INTERVAL 3 HOUR)";
+            // past_hours: how far back the guide reaches (for replaying what has aired)
+            $past = min(max((int) ($filters['past_hours'] ?? 3), 1), 168);
+            $where[] = "p.end_time > DATE_SUB(NOW(), INTERVAL {$past} HOUR)";
             $where[] = "p.start_time < DATE_ADD(NOW(), INTERVAL 24 HOUR)";
         }
 

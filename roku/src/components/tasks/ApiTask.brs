@@ -32,6 +32,8 @@ sub execute()
         res = LoadPerson(req, cfg)
     else if op = "programme" then
         res = LoadProgramme(req, cfg)
+    else if op = "timeshift" then
+        res = LoadTimeshift(req, cfg)
     else if op = "progress" then
         res = ApiCall({ method: "POST", path: "/auth/watch-progress", body: { content_type: req.type, content_id: req.id, progress: req.position, duration: req.duration } }, cfg)
     else if op = "watchlist" then
