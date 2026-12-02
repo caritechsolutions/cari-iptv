@@ -25,6 +25,11 @@ sub init()
     m.nowFill.color = HexColor(m.cfg.primary)
     m.nowStart = 0
     m.nowEnd = 0
+    ' buttons over the banner on channels that keep their past (OK on live TV)
+    m.liveButtonsGroup = m.top.findNode("liveButtons")
+    m.liveButtons = []
+    m.liveCursor = 0
+    m.liveMenu = false
 
     ' film / episode controls
     m.osd = m.top.findNode("osd")
@@ -216,12 +221,11 @@ sub startContent(c as object, startAt as integer)
         m.shift = invalid       ' set on channels that keep their past: Left steps back from live
         if c.shift <> invalid and c.shift > 0 then
             m.shift = { id: c.id, hours: c.shift, title: c.title }
-            hint = "Left: back 10 seconds"
+            hint = "OK: go back or restart"
             if c.nowStart <> invalid and c.nowStart > 0 then
                 nowS = CreateObject("roDateTime").AsSeconds()
                 if c.nowStart < nowS and c.nowStart >= nowS - c.shift * 3600 + 120 then
                     m.restart = { id: c.id, start: c.nowStart, title: c.now }
-                    hint = hint + "     Rewind: restart this programme"
                 end if
             end if
             if nextText <> "" then nextText = nextText + "          "
@@ -234,8 +238,10 @@ sub startContent(c as object, startAt as integer)
             m.nowStart = c.nowStart
             m.nowEnd = c.nowEnd
         end if
+        closeLiveMenu()
         if not m.top.mini then showBanner()
     else
+        closeLiveMenu()
         m.banner.visible = false
     end if
     if not m.top.mini then startOverlayAds()
@@ -451,6 +457,9 @@ sub applyMode()
         m.video.height = 304
         m.bannerTimer.control = "stop"
         m.banner.visible = false
+        closeLiveMenu()
+        hideOsd()
+        m.skip.visible = false
         m.errorBox.visible = false
         m.busy.visible = false
         stopOverlayAds()
@@ -483,6 +492,47 @@ end sub
 
 sub hideBanner()
     m.banner.visible = false
+    closeLiveMenu()
+end sub
+
+' ---------- live TV: back / restart buttons (channels that keep their past) ----------
+sub closeLiveMenu()
+    m.liveMenu = false
+    m.liveButtonsGroup.visible = false
+end sub
+
+sub showLiveMenu()
+    defs = [{ name: "back10", label: "- 10 sec" }]
+    if m.restart <> invalid then defs.Push({ name: "restart", label: "Restart programme" })
+    m.liveButtons = makeButtons(m.liveButtonsGroup, defs)
+    m.liveCursor = 0
+    paintButtons(m.liveButtons, m.liveCursor)
+    m.liveButtonsGroup.visible = true
+    m.liveMenu = true
+    showBanner()
+end sub
+
+' Live TV, a few seconds back: the recording, opened just behind live
+sub stepBackFromLive()
+    if m.shift = invalid then return
+    nowS = CreateObject("roDateTime").AsSeconds()
+    req = { id: m.shift.id, start: ShiftWindowStart(nowS, m.shift.hours), title: m.shift.title, behind: 10 }
+    if m.restart <> invalid and m.restart.start >= nowS - m.shift.hours * 3600 + 120 then
+        req.start = m.restart.start
+        req.title = m.restart.title
+    end if
+    closeLiveMenu()
+    m.top.findNode("now").text = "Going back 10 seconds..."
+    showBanner()
+    m.top.restartRequest = req
+end sub
+
+sub restartProgramme()
+    if m.restart = invalid then return
+    closeLiveMenu()
+    m.top.findNode("now").text = "Starting " + m.restart.title + " from the beginning..."
+    showBanner()
+    m.top.restartRequest = m.restart
 end sub
 
 ' ---------- buttons (controls bar and Up Next card) ----------
@@ -539,6 +589,7 @@ sub buildOsdButtons()
         defs.Push({ name: "subs", label: label })
     end if
     if m.item <> invalid and m.item.nextEpisodeId > 0 then defs.Push({ name: "next", label: "Next episode" })
+    if m.item <> invalid and m.item.type = "timeshift" then defs.Push({ name: "live", label: "Go live" })
     m.osdButtons = makeButtons(m.osdButtonsGroup, defs)
     m.osdCursor = 2
     paintButtons(m.osdButtons, m.osdCursor)
@@ -662,6 +713,9 @@ sub osdAction(name as string)
         end for
     else if name = "next" then
         goNext()
+    else if name = "live" then
+        hideOsd()
+        m.top.liveRequest = m.item.id
     end if
 end sub
 
@@ -853,6 +907,12 @@ sub onState()
         if m.live or m.video.position < 2 then
             ' a live channel never "finishes", and a film does not end at 0:00
             showError("The stream stopped before it started.", m.url)
+        else if m.item <> invalid and m.item.type = "timeshift" then
+            ' replayed TV that has run out carries on as live TV
+            id = m.item.id
+            m.item = invalid
+            m.progressTimer.control = "stop"
+            m.top.liveRequest = id
         else if m.item <> invalid and m.item.nextEpisodeId > 0 and not m.creditsSeen then
             ' no credits marker: offer the next episode now that this one has ended
             dur = Int(m.video.duration)
@@ -897,7 +957,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
 
     ' ----- live TV -----
     if m.live then
-        if key = "back" then
+        if key = "back" and m.liveMenu and m.banner.visible then
+            hideBanner()
+        else if key = "back" then
             closePlayer()
         else if key = "up" or key = "down" then
             m.top.findNode("now").text = "Changing channel..."
@@ -909,21 +971,22 @@ function onKeyEvent(key as string, press as boolean) as boolean
             else
                 m.top.zap = -1
             end if
-        else if (key = "rewind" or key = "replay") and m.restart <> invalid then
-            m.top.findNode("now").text = "Starting " + m.restart.title + " from the beginning..."
-            showBanner()
-            m.top.restartRequest = m.restart
-        else if (key = "left" or key = "rewind" or key = "replay") and m.shift <> invalid then
-            ' a step back from live TV: the recording, a few seconds behind live
-            nowS = CreateObject("roDateTime").AsSeconds()
-            req = { id: m.shift.id, start: ShiftWindowStart(nowS, m.shift.hours), title: m.shift.title, behind: 10 }
-            if m.restart <> invalid and m.restart.start >= nowS - m.shift.hours * 3600 + 120 then
-                req.start = m.restart.start
-                req.title = m.restart.title
+        else if m.liveMenu and m.banner.visible and (key = "left" or key = "right" or key = "OK") then
+            ' the buttons are up: Left / Right choose, OK does it
+            if key = "left" and m.liveCursor > 0 then m.liveCursor = m.liveCursor - 1
+            if key = "right" and m.liveCursor < m.liveButtons.Count() - 1 then m.liveCursor = m.liveCursor + 1
+            paintButtons(m.liveButtons, m.liveCursor)
+            m.bannerTimer.control = "stop"
+            m.bannerTimer.control = "start"
+            if key = "OK" then
+                if m.liveButtons[m.liveCursor].name = "restart" then restartProgramme() else stepBackFromLive()
             end if
-            m.top.findNode("now").text = "Going back 10 seconds..."
-            showBanner()
-            m.top.restartRequest = req
+        else if (key = "rewind" or key = "replay") and m.restart <> invalid then
+            restartProgramme()
+        else if (key = "left" or key = "rewind" or key = "replay") and m.shift <> invalid then
+            stepBackFromLive()
+        else if key = "OK" and m.shift <> invalid then
+            showLiveMenu()
         else if key = "OK" or key = "options" then
             if m.banner.visible then
                 hideBanner()

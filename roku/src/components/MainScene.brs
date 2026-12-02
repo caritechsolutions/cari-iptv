@@ -32,6 +32,7 @@ sub init()
     m.player.observeField("progress", "onProgress")
     m.player.observeField("playNext", "onPlayNext")
     m.player.observeField("restartRequest", "onRestartRequest")
+    m.player.observeField("liveRequest", "onLiveRequest")
     m.previewId = 0      ' channel playing in the guide's preview window (0 = none)
     m.zapDelta = 0
     m.zapTries = 0
@@ -286,6 +287,21 @@ sub onRestartRequest(event as object)
     RunApi({ op: "timeshift", tag: "playback", id: item.id, start: item.start, finish: 0, title: item.title, behind: behind }, "onPlayback")
 end sub
 
+' A replay goes back to live TV: full screen, or in the guide's preview window
+sub onLiveRequest(event as object)
+    id = event.getData()
+    if id <= 0 or m.playPending = true then return
+    if m.screen = "player" then
+        m.playPending = true
+        m.zapDelta = 0
+        RunApi({ op: "playback", tag: "playback", type: "channel", id: id, ent: m.ent }, "onPlayback")
+    else if m.screen = "home" and m.home.guideVisible and m.player.mini then
+        m.playPending = true
+        m.zapDelta = 0
+        RunApi({ op: "playback", tag: "preview", type: "channel", id: id, ent: m.ent }, "onPlayback")
+    end if
+end sub
+
 sub onListChanged()
     m.dirty = true
 end sub
@@ -415,8 +431,9 @@ sub onPlayerClosed()
         end if
         return
     end if
-    if m.home.guideVisible and c <> invalid and c.live = true and not m.player.failed then
+    if m.home.guideVisible and c <> invalid and (c.live = true or c.type = "timeshift") and not m.player.failed then
         ' back from full screen to the guide: the channel keeps playing in the preview window
+        ' (a replay carries on from where it is, it does not jump to live)
         setPreview(c.id)
         m.player.mini = true
         m.home.focusChannel = c.id

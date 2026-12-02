@@ -19,6 +19,8 @@
         <field id="playNext" type="integer" value="0" alwaysNotify="true" />
         <!-- Rewind on live TV: { id (channel), start, title } of the programme to start again -->
         <field id="restartRequest" type="assocarray" alwaysNotify="true" />
+        <!-- a replay asks for live TV again (Go live, or the recording ran out): the channel id -->
+        <field id="liveRequest" type="integer" value="0" alwaysNotify="true" />
         <function name="takeFocus" />
         <function name="stopPlayback" />
     </interface>
@@ -59,6 +61,7 @@
 
         <!-- live TV banner -->
         <Group id="banner" visible="false">
+            <Group id="liveButtons" translation="[90, 726]" visible="false" />
             <Rectangle width="1920" height="270" translation="[0, 810]" color="0x000000D9" />
             <Rectangle id="bannerLine" width="1920" height="4" translation="[0, 810]" />
             <Rectangle id="logoPlate" width="220" height="124" translation="[90, 850]" />
@@ -74,7 +77,7 @@
             <Label id="nxt" translation="[350, 974]" width="1450" maxLines="1" color="0xFFFFFF99">
                 <Font role="font" uri="font:SystemFontFile" size="28" />
             </Label>
-            <Label text="Up / Down: change channel      OK: info      Back: exit" translation="[90, 1016]" width="1740" horizAlign="right" color="0xFFFFFF66">
+            <Label text="Up / Down: change channel      OK: info / controls      Back: exit" translation="[90, 1016]" width="1740" horizAlign="right" color="0xFFFFFF66">
                 <Font role="font" uri="font:SystemFontFile" size="22" />
             </Label>
         </Group>
