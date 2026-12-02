@@ -180,8 +180,16 @@ const CariAPI = (function() {
         return get('/search?q=' + encodeURIComponent(query) + (type ? '&type=' + type : ''));
     }
 
-    function getEpg(channelId) {
-        return get(channelId ? '/epg/' + channelId : '/epg');
+    function getEpg(channelId, pastHours) {
+        if (channelId) return get('/epg/' + channelId);
+        // pastHours: how far back the guide reaches, for replaying what has aired
+        return get(pastHours ? '/epg?past_hours=' + encodeURIComponent(pastHours) : '/epg');
+    }
+
+    // Where a channel plays from a past moment: start-over (no end, or an end still to
+    // come) or catch-up (an end that has passed). Times are UNIX seconds.
+    function getTimeshift(channelId, start, end) {
+        return get('/channels/' + channelId + '/timeshift?start=' + start + (end ? '&end=' + end : ''));
     }
 
     function getProgrammeInfo(title, description, channelId) {
@@ -251,7 +259,7 @@ const CariAPI = (function() {
         isAuthenticated, getUser, clearAuth, logout, refreshToken,
         getAppConfig, getLayout, getNavigation, getPages, getManifest,
         getChannels, getChannel, getMovies, getMovie, getSeries, getSeriesDetail, getEpisode,
-        getCategories, getPerson, search, getEpg, getProgrammeInfo,
+        getCategories, getPerson, search, getEpg, getTimeshift, getProgrammeInfo,
         updateWatchProgress, getWatchProgress, getBatchWatchProgress, getContinueWatching, toggleWatchlist, getWatchlist, getEntitlements,
         subscribeTo, unsubscribeFrom, updateProfile,
         rateContent, getRating,

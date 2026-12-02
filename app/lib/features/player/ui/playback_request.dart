@@ -22,7 +22,9 @@ class PlaybackRequest {
     this.categoryId,
   });
 
-  /// movie | episode | channel (matches the watch-progress content_type)
+  /// movie | episode | channel (matches the watch-progress content_type), or
+  /// timeshift: a channel replayed from a past moment ([contentId] is the
+  /// channel); it plays with the film controls and keeps no progress.
   final String contentType;
   final int contentId;
   final String title;

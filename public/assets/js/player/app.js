@@ -1312,19 +1312,44 @@ const CariApp = (function() {
     let liveEpgTimerInterval = null;
     const REMINDERS_KEY = 'cari_epg_reminders';
     const EPG_HOURS_VISIBLE = 8;  // wider window for scrolling past & future
+    let liveEpgBackHours = 2;     // how far back the guide reaches (more when channels offer timeshift)
+    let liveReplay = null;        // { channel, title, mode } while replayed TV is playing
+
+    /** How far back the guide should reach: 2 hours, or as far as a channel can be replayed (up to a day). */
+    function epgBackHoursFor(channels) {
+        let h = 2;
+        (channels || []).forEach(ch => { h = Math.max(h, parseInt(ch.timeshift_hours) || 0); });
+        return Math.min(h, 24);
+    }
+
+    /** The guide data; asks for a longer past when channels offer timeshift. */
+    async function fetchEpgFor(channels) {
+        liveEpgBackHours = epgBackHoursFor(channels);
+        return CariAPI.getEpg(null, liveEpgBackHours > 2 ? liveEpgBackHours + 1 : null);
+    }
+
+    /** Whether a programme can be played from its start: begun, on a timeshift channel, not too old. */
+    function canReplay(programme, channel) {
+        const hours = parseInt(channel && channel.timeshift_hours) || 0;
+        if (!hours || !programme || programme.is_placeholder) return false;
+        if (isContentLocked(channel)) return false;
+        const now = Date.now();
+        const pStart = new Date(programme.start_time).getTime();
+        return pStart < now && pStart >= now - hours * 3600000 + 120000;
+    }
     const EPG_PX_PER_MINUTE = 7;  // pixels per minute for EPG timeline
 
     /** Soft-refresh: re-fetch channels + EPG and re-render guide without disrupting video playback */
     async function refreshLiveData() {
         try {
-            const [channelsRes, catRes, epgRes] = await Promise.all([
+            const [channelsRes, catRes] = await Promise.all([
                 CariAPI.getChannels({ limit: 200 }),
-                CariAPI.getCategories({ type: 'live' }),
-                CariAPI.getEpg()
+                CariAPI.getCategories({ type: 'live' })
             ]);
 
             liveChannels = channelsRes?.data || [];
             liveCategories = catRes?.data || [];
+            const epgRes = await fetchEpgFor(liveChannels);
             const epgRaw = epgRes?.data || [];
             liveEpgData = buildEpgMap(liveChannels, epgRaw);
 
@@ -1333,7 +1358,8 @@ const CariApp = (function() {
             renderEpgGrid();
 
             // Update the now-playing info panel for the active channel
-            if (liveActiveChannelId) {
+            // (not while a replay is playing: its panel, and a pause, are the viewer's)
+            if (liveActiveChannelId && !liveReplay) {
                 const active = liveChannels.find(ch => ch.id === liveActiveChannelId);
                 if (active) {
                     const nowPlaying = getNowPlaying(active.id);
@@ -1535,14 +1561,14 @@ const CariApp = (function() {
         `;
 
         try {
-            const [channelsRes, catRes, epgRes] = await Promise.all([
+            const [channelsRes, catRes] = await Promise.all([
                 CariAPI.getChannels({ limit: 200 }),
-                CariAPI.getCategories({ type: 'live' }),
-                CariAPI.getEpg()
+                CariAPI.getCategories({ type: 'live' })
             ]);
 
             liveChannels = channelsRes?.data || [];
             liveCategories = catRes?.data || [];
+            const epgRes = await fetchEpgFor(liveChannels);
             const epgRaw = epgRes?.data || [];
             liveEpgData = buildEpgMap(liveChannels, epgRaw);
 
@@ -1610,12 +1636,13 @@ const CariApp = (function() {
         }
 
         const now = new Date();
-        // EPG window: start 2 hours ago, show EPG_HOURS_VISIBLE hours total
+        // EPG window: start 2 hours ago (further when channels can be replayed), then
+        // EPG_HOURS_VISIBLE - 2 hours ahead
         const windowStart = new Date(now);
-        windowStart.setHours(windowStart.getHours() - 2);
+        windowStart.setHours(windowStart.getHours() - liveEpgBackHours);
         windowStart.setMinutes(windowStart.getMinutes() < 30 ? 0 : 30, 0, 0);
         const windowEnd = new Date(windowStart);
-        windowEnd.setMinutes(windowEnd.getMinutes() + EPG_HOURS_VISIBLE * 60);
+        windowEnd.setMinutes(windowEnd.getMinutes() + (EPG_HOURS_VISIBLE - 2 + liveEpgBackHours) * 60);
         const windowMs = windowEnd.getTime() - windowStart.getTime();
         const totalMinutes = windowMs / 60000;
         const timelineWidthPx = totalMinutes * EPG_PX_PER_MINUTE;
@@ -1666,6 +1693,8 @@ const CariApp = (function() {
                 if (isNow) progClass += ' epg-programme-now';
                 if (isPast) progClass += ' epg-programme-past';
                 if (isFuture) progClass += ' epg-programme-future';
+                const replayable = isPast && canReplay(p, ch);
+                if (replayable) progClass += ' epg-programme-replay';
 
                 // Progress bar for current programme
                 let progressHtml = '';
@@ -1684,7 +1713,7 @@ const CariApp = (function() {
                          data-channel-id="${ch.id}" data-programme='${JSON.stringify({id: p.id, title: p.title, description: p.description || '', start_time: p.start_time, end_time: p.end_time, category: p.category || '', is_placeholder: p.is_placeholder || false}).replace(/'/g, '&#39;')}'
                          title="${CariUI.esc(p.title)} (${formatTime(p.start_time)} - ${formatTime(p.end_time)})">
                         <span class="epg-programme-title">${CariUI.esc(p.title)}</span>
-                        <span class="epg-programme-time">${formatTime(p.start_time)}</span>
+                        <span class="epg-programme-time">${replayable ? '<i class="lucide-rotate-ccw epg-replay-icon" title="Can be replayed"></i> ' : ''}${formatTime(p.start_time)}</span>
                         ${hasReminder ? '<i class="lucide-bell epg-reminder-icon"></i>' : ''}
                         ${progressHtml}
                     </div>
@@ -1988,9 +2017,15 @@ const CariApp = (function() {
         // Duration in minutes
         const durationMin = Math.round((pEnd - pStart) / 60000);
 
+        const replayable = !!channel && canReplay(programme, channel);
         let actionsHtml = '';
         if (isNow && channel) {
             actionsHtml += `<button class="btn btn-primary epg-modal-btn" id="epgModalWatch"><i class="lucide-play"></i> Watch Now</button>`;
+            if (replayable) actionsHtml += `<button class="btn btn-secondary epg-modal-btn" id="epgModalReplay"><i class="lucide-rotate-ccw"></i> Restart</button>`;
+        } else if (!isFuture && replayable) {
+            // it has aired: replay it, or go to the channel as it is now
+            actionsHtml += `<button class="btn btn-primary epg-modal-btn" id="epgModalReplay"><i class="lucide-play"></i> Watch from the start</button>`;
+            actionsHtml += `<button class="btn btn-secondary epg-modal-btn" id="epgModalWatch"><i class="lucide-radio"></i> Watch live</button>`;
         }
         if (isFuture) {
             if (hasReminder) {
@@ -2044,6 +2079,14 @@ const CariApp = (function() {
         if (watchBtn && channel) {
             watchBtn.addEventListener('click', () => {
                 playLiveChannel(channel);
+                overlay.remove();
+            });
+        }
+
+        const replayBtn = document.getElementById('epgModalReplay');
+        if (replayBtn && channel) {
+            replayBtn.addEventListener('click', () => {
+                playTimeshift(channel, programme);
                 overlay.remove();
             });
         }
@@ -2156,8 +2199,108 @@ const CariApp = (function() {
         }
     }
 
+    /** The bar over the player while replayed TV is playing, with the way back to live. */
+    function showReplayBar(channel, title, mode) {
+        const box = document.getElementById('livePlayerContainer');
+        if (!box) return;
+        let bar = document.getElementById('liveReplayBar');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'liveReplayBar';
+            bar.className = 'live-replay-bar';
+            box.appendChild(bar);
+        }
+        bar.innerHTML = `<span class="live-replay-label"><i class="lucide-rotate-ccw"></i> ${mode === 'catchup' ? 'Replaying' : 'From the start'}: <strong>${CariUI.esc(title || channel.name || '')}</strong></span>
+            <button class="live-replay-live" id="liveReplayLiveBtn"><i class="lucide-radio"></i> Back to live</button>`;
+        document.getElementById('liveReplayLiveBtn').addEventListener('click', () => playLiveChannel(channel));
+    }
+
+    /** A short message over the player. */
+    function liveNotice(text) {
+        const box = document.getElementById('livePlayerContainer');
+        if (!box) return;
+        const n = document.createElement('div');
+        n.className = 'live-replay-bar live-replay-notice';
+        n.textContent = text;
+        box.appendChild(n);
+        setTimeout(() => n.remove(), 4500);
+    }
+
+    function clearReplay() {
+        liveReplay = null;
+        const bar = document.getElementById('liveReplayBar');
+        if (bar) bar.remove();
+        const video = document.getElementById('liveVideo');
+        if (video) {
+            video.controls = false;
+            if (video._replayEnded) { video.removeEventListener('ended', video._replayEnded); video._replayEnded = null; }
+        }
+    }
+
+    /**
+     * A programme from its start on a timeshift channel: start-over of what is on (it
+     * carries on into live TV) or catch-up of what has aired (a recording with a seek bar).
+     */
+    async function playTimeshift(channel, programme) {
+        const start = Math.floor(new Date(programme.start_time).getTime() / 1000);
+        const end = Math.floor(new Date(programme.end_time).getTime() / 1000);
+        let info;
+        try {
+            const res = await CariAPI.getTimeshift(channel.id, start, end);
+            info = res && res.data;
+        } catch (err) {
+            info = null;
+        }
+        if (!info || !info.url) {
+            liveNotice('That programme is not available to replay.');
+            return;
+        }
+
+        const video = document.getElementById('liveVideo');
+        if (!video) return;
+        liveActiveChannelId = channel.id;
+        document.querySelectorAll('.epg-row').forEach(row => {
+            row.classList.toggle('epg-row-active', row.dataset.channelId == channel.id);
+        });
+
+        // live-TV viewing time and adverts belong to live TV, not to a replay
+        if (video._liveTrackingCleanup) { video._liveTrackingCleanup(); video._liveTrackingCleanup = null; }
+        if (typeof CariAdManager !== 'undefined') CariAdManager.destroy();
+
+        clearReplay();
+        liveReplay = { channel: channel, title: programme.title, mode: info.mode };
+        const progEl = document.getElementById('liveChannelProgram');
+        const titleEl = document.getElementById('liveChannelTitle');
+        const timeEl = document.getElementById('liveInfoTime');
+        if (titleEl) titleEl.textContent = channel.name || '';
+        if (progEl) progEl.textContent = programme.title || '';
+        if (timeEl) timeEl.textContent = formatTime(programme.start_time) + ' - ' + formatTime(programme.end_time) + (info.mode === 'catchup' ? '  (replay)' : '  (from the start)');
+        const restartBtn = document.getElementById('liveRestartBtn');
+        if (restartBtn) restartBtn.style.display = 'none';
+
+        if (window.shaka) {
+            await initShakaPlayer(video, info.url);
+        } else {
+            video.src = info.url;
+            await autoplayWithFallback(video);
+        }
+        // begin at the programme's start, whatever the player's habit with growing streams
+        try {
+            if (shakaPlayer && info.mode === 'startover') {
+                const range = shakaPlayer.seekRange();
+                if (range && isFinite(range.start)) video.currentTime = range.start + 0.5;
+            }
+        } catch (e) {}
+        video.controls = true;      // a seek bar and pause for the replay
+        showReplayBar(channel, programme.title, info.mode);
+        // a recording that has finished hands back to live TV
+        video._replayEnded = () => { if (liveReplay && liveReplay.channel.id === channel.id) playLiveChannel(channel); };
+        video.addEventListener('ended', video._replayEnded);
+    }
+
     async function playLiveChannel(channel) {
         liveActiveChannelId = channel.id;
+        clearReplay();
 
         // Update URL to preserve channel across refreshes (replaceState to avoid history spam)
         history.replaceState(null, '', '/live/' + channel.id);
@@ -2226,6 +2369,21 @@ const CariApp = (function() {
                 moreBtn.onclick = () => showProgrammeInfo(nowPlaying, channel);
             } else {
                 moreBtn.style.display = 'none';
+            }
+            // Restart: the programme that is on, from its start (timeshift channels)
+            let restartBtn = document.getElementById('liveRestartBtn');
+            if (!restartBtn) {
+                restartBtn = document.createElement('button');
+                restartBtn.id = 'liveRestartBtn';
+                restartBtn.className = 'live-info-more-btn live-info-restart-btn';
+                restartBtn.innerHTML = '<i class="lucide-rotate-ccw"></i> Restart';
+                moreBtn.insertAdjacentElement('afterend', restartBtn);
+            }
+            if (nowPlaying && canReplay(nowPlaying, channel)) {
+                restartBtn.style.display = '';
+                restartBtn.onclick = () => playTimeshift(channel, nowPlaying);
+            } else {
+                restartBtn.style.display = 'none';
             }
         }
 

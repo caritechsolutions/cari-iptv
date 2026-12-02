@@ -46,8 +46,9 @@ final playbackAdsProvider = FutureProvider.autoDispose.family<PlaybackAds, Playb
   final ent = ref.watch(entitlementsProvider).value;
   final packageId = ent?.packages.where((p) => p.isSubscribed).map((p) => p.id).firstOrNull;
   final ctx = AdContext(
-    contentType: req.isLive ? 'live' : (req.contentType == 'episode' ? 'series' : 'vod'),
-    contentId: req.isLive ? null : req.contentId,
+    // replayed TV (timeshift) is live TV as far as adverts go
+    contentType: (req.isLive || req.contentType == 'timeshift') ? 'live' : (req.contentType == 'episode' ? 'series' : 'vod'),
+    contentId: (req.isLive || req.contentType == 'timeshift') ? null : req.contentId,
     channelId: req.channelId,
     categoryId: req.categoryId,
     packageId: packageId,
@@ -55,12 +56,12 @@ final playbackAdsProvider = FutureProvider.autoDispose.family<PlaybackAds, Playb
   );
   final results = await Future.wait([
     ads.serve('pre_roll', ctx),
-    req.isLive ? Future.value(const <AdBreak>[]) : ads.breaks(contentType: req.contentType == 'episode' ? 'episode' : 'movie', contentId: req.contentId, durationSeconds: req.durationHint ?? 0),
+    (req.isLive || req.contentType == 'timeshift') ? Future.value(const <AdBreak>[]) : ads.breaks(contentType: req.contentType == 'episode' ? 'episode' : 'movie', contentId: req.contentId, durationSeconds: req.durationHint ?? 0),
     ads.overlaySettings(),
   ]);
   final serve = results[0] as AdServeResult;
   return PlaybackAds(
-    preRoll: serve.ads.where((a) => a.hasPlayableVideo).toList(),
+    preRoll: req.contentType == 'timeshift' ? const [] : serve.ads.where((a) => a.hasPlayableVideo).toList(),
     breaks: (results[1] as List<AdBreak>).where((b) => b.type == 'mid_roll' && b.position > 0).toList(),
     overlay: results[2] as OverlaySettings,
     context: ctx,
@@ -76,14 +77,18 @@ class ProgressReporter {
   Timer? _timer;
   int _lastSent = -1;
 
+  /// Live TV has no meaningful duration, and replayed TV (timeshift) has no
+  /// resume point to keep.
+  bool get _untracked => request.isLive || request.contentType == 'timeshift';
+
   void start(Duration Function() position, Duration Function() duration) {
-    if (request.isLive) return;
+    if (_untracked) return;
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 10), (_) => report(position(), duration()));
   }
 
   Future<void> report(Duration position, Duration duration) async {
-    if (request.isLive) return;
+    if (_untracked) return;
     final p = position.inSeconds;
     final d = duration.inSeconds;
     if (d <= 0 || p <= 0 || p == _lastSent) return;

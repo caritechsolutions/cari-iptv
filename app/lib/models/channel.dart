@@ -41,6 +41,7 @@ class Channel {
     required this.description,
     required this.nowPlaying,
     required this.nextUp,
+    this.timeshiftHours = 0,
   });
 
   final int id;
@@ -61,6 +62,9 @@ class Channel {
   final ChannelProgramme? nowPlaying;
   final ChannelProgramme? nextUp;
 
+  /// How far back the channel can be replayed (start-over and catch-up); 0 = not at all.
+  final int timeshiftHours;
+
   factory Channel.fromJson(Json j) => Channel(
         id: asInt(j['id']),
         name: asString(j['name'], asString(j['title'])),
@@ -79,6 +83,7 @@ class Channel {
         description: asStringOrNull(j['description']),
         nowPlaying: ChannelProgramme.fromJsonOrNull(j['now_playing']),
         nextUp: ChannelProgramme.fromJsonOrNull(j['next_up']),
+        timeshiftHours: asInt(j['timeshift_hours']),
       );
 
   MediaCard toCard() => MediaCard(
