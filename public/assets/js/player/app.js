@@ -2210,7 +2210,7 @@ const CariApp = (function() {
             bar.className = 'live-replay-bar';
             box.appendChild(bar);
         }
-        bar.innerHTML = `<span class="live-replay-label"><i class="lucide-rotate-ccw"></i> ${mode === 'catchup' ? 'Replaying' : 'From the start'}: <strong>${CariUI.esc(title || channel.name || '')}</strong></span>
+        bar.innerHTML = `<span class="live-replay-label"><i class="lucide-rotate-ccw"></i> ${mode === 'catchup' ? 'Replaying' : (mode === 'behind' ? 'Behind live' : 'From the start')}: <strong>${CariUI.esc(title || channel.name || '')}</strong></span>
             <span class="live-replay-buttons">
                 <button class="live-replay-jump" id="liveReplayBack" title="Back ${REPLAY_JUMP_SECONDS} seconds (Left arrow)"><i class="lucide-rewind"></i> ${REPLAY_JUMP_SECONDS}s</button>
                 <button class="live-replay-jump" id="liveReplayFwd" title="Forward ${REPLAY_JUMP_SECONDS} seconds (Right arrow)">${REPLAY_JUMP_SECONDS}s <i class="lucide-fast-forward"></i></button>
@@ -2222,6 +2222,52 @@ const CariApp = (function() {
     }
 
     const REPLAY_JUMP_SECONDS = 10;
+    const LIVE_REWIND_WINDOW = 2 * 3600;   // how far back a jump from live TV can then go, without a guide
+
+    function hideShiftBar() {
+        const bar = document.getElementById('liveShiftBar');
+        if (bar) bar.remove();
+    }
+
+    /**
+     * Timeshift tools on live TV itself (channels that record): jump back, and
+     * restart the programme that is on. Shown with the other player buttons.
+     */
+    function showShiftBar(channel) {
+        hideShiftBar();
+        const box = document.getElementById('livePlayerContainer');
+        const hours = parseInt(channel && channel.timeshift_hours) || 0;
+        if (!box || !hours || isContentLocked(channel)) return;
+        const nowPlaying = getNowPlaying(channel.id);
+        const restart = nowPlaying && canReplay(nowPlaying, channel);
+        const bar = document.createElement('div');
+        bar.id = 'liveShiftBar';
+        bar.className = 'live-replay-bar live-shift-bar';
+        bar.innerHTML = `<span class="live-replay-buttons">
+                <button class="live-replay-jump" id="liveShiftBack" title="Back ${REPLAY_JUMP_SECONDS} seconds"><i class="lucide-rewind"></i> ${REPLAY_JUMP_SECONDS}s</button>
+                ${restart ? '<button class="live-replay-jump" id="liveShiftRestart" title="Play this programme from its start"><i class="lucide-rotate-ccw"></i> Restart</button>' : ''}
+            </span>`;
+        box.appendChild(bar);
+        document.getElementById('liveShiftBack').addEventListener('click', () => rewindFromLive(channel));
+        if (restart) document.getElementById('liveShiftRestart').addEventListener('click', () => {
+            const p = getNowPlaying(channel.id);
+            if (p && canReplay(p, channel)) playTimeshift(channel, p); else rewindFromLive(channel);
+        });
+    }
+
+    /** Live TV, a few seconds back: opens the recording and lands just behind live. */
+    function rewindFromLive(channel) {
+        const hours = parseInt(channel.timeshift_hours) || 0;
+        if (!hours) return;
+        const now = Date.now();
+        const p = getNowPlaying(channel.id);
+        // reach back to the programme's start when the guide knows it, otherwise a fixed window
+        let startMs = now - Math.min(hours * 3600, LIVE_REWIND_WINDOW) * 1000 + 120000;
+        let title = channel.name || '';
+        if (p && canReplay(p, channel)) { startMs = new Date(p.start_time).getTime(); title = p.title || title; }
+        else if (p && p.title && !p.is_placeholder) title = p.title;
+        playTimeshift(channel, { title: title, start_time: new Date(startMs).toISOString(), end_time: null }, REPLAY_JUMP_SECONDS);
+    }
 
     /** Moves a replay back or forward, staying inside what can be played. */
     function replayJump(seconds) {
@@ -2275,9 +2321,9 @@ const CariApp = (function() {
      * A programme from its start on a timeshift channel: start-over of what is on (it
      * carries on into live TV) or catch-up of what has aired (a recording with a seek bar).
      */
-    async function playTimeshift(channel, programme) {
+    async function playTimeshift(channel, programme, behindLive) {
         const start = Math.floor(new Date(programme.start_time).getTime() / 1000);
-        const end = Math.floor(new Date(programme.end_time).getTime() / 1000);
+        const end = programme.end_time ? Math.floor(new Date(programme.end_time).getTime() / 1000) : null;
         let info;
         try {
             const res = await CariAPI.getTimeshift(channel.id, start, end);
@@ -2302,13 +2348,15 @@ const CariApp = (function() {
         if (typeof CariAdManager !== 'undefined') CariAdManager.destroy();
 
         clearReplay();
+        hideShiftBar();
         liveReplay = { channel: channel, title: programme.title, mode: info.mode };
         const progEl = document.getElementById('liveChannelProgram');
         const titleEl = document.getElementById('liveChannelTitle');
         const timeEl = document.getElementById('liveInfoTime');
         if (titleEl) titleEl.textContent = channel.name || '';
         if (progEl) progEl.textContent = programme.title || '';
-        if (timeEl) timeEl.textContent = formatTime(programme.start_time) + ' - ' + formatTime(programme.end_time) + (info.mode === 'catchup' ? '  (replay)' : '  (from the start)');
+        if (timeEl) timeEl.textContent = behindLive ? 'Behind live'
+            : formatTime(programme.start_time) + ' - ' + formatTime(programme.end_time) + (info.mode === 'catchup' ? '  (replay)' : '  (from the start)');
         const restartBtn = document.getElementById('liveRestartBtn');
         if (restartBtn) restartBtn.style.display = 'none';
 
@@ -2322,11 +2370,16 @@ const CariApp = (function() {
         try {
             if (shakaPlayer && info.mode === 'startover') {
                 const range = shakaPlayer.seekRange();
-                if (range && isFinite(range.start)) video.currentTime = range.start + 0.5;
+                if (behindLive && range && isFinite(range.end)) {
+                    // a jump back from live TV: a little behind where live is now
+                    video.currentTime = Math.max(range.start + 0.5, range.end - behindLive);
+                } else if (range && isFinite(range.start)) {
+                    video.currentTime = range.start + 0.5;
+                }
             }
         } catch (e) {}
         video.controls = true;      // a seek bar and pause for the replay
-        showReplayBar(channel, programme.title, info.mode);
+        showReplayBar(channel, programme.title, behindLive ? 'behind' : info.mode);
         document.addEventListener('keydown', replayKeys, true);
         // a recording that has finished hands back to live TV
         video._replayEnded = () => { if (liveReplay && liveReplay.channel.id === channel.id) playLiveChannel(channel); };
@@ -2336,6 +2389,7 @@ const CariApp = (function() {
     async function playLiveChannel(channel) {
         liveActiveChannelId = channel.id;
         clearReplay();
+        hideShiftBar();
 
         // Update URL to preserve channel across refreshes (replaceState to avoid history spam)
         history.replaceState(null, '', '/live/' + channel.id);
@@ -2468,6 +2522,8 @@ const CariApp = (function() {
         if (typeof CariAdManager !== 'undefined') {
             CariAdManager.loadOverlayAds();
         }
+
+        if (url && liveActiveChannelId === channel.id && !liveReplay) showShiftBar(channel);
 
         // Track live TV viewing — uses wall-clock elapsed time
         if (url) {

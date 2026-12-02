@@ -5420,7 +5420,8 @@ img { max-width: 100%; display: block; }
 
 /* Fullscreen: the replay buttons sit above the fullscreen overlay, under its
    header, and come and go with it (mouse move), like the other controls. */
-.live-player-container:fullscreen #liveReplayBar {
+.live-player-container:fullscreen #liveReplayBar,
+.live-player-container:fullscreen #liveShiftBar {
     top: 6.5rem;
     left: 2rem;
     right: 2rem;
@@ -5430,7 +5431,23 @@ img { max-width: 100%; display: block; }
     visibility: hidden;
     transition: opacity 0.3s ease;
 }
-.live-player-container:fullscreen .fs-overlay.visible ~ #liveReplayBar {
+.live-player-container:fullscreen .fs-overlay.visible ~ #liveReplayBar,
+.live-player-container:fullscreen .fs-overlay.visible ~ #liveShiftBar {
     opacity: 1;
     visibility: visible;
+}
+
+/* Timeshift tools on live TV: top right, shown with the other player buttons */
+.live-shift-bar {
+    left: auto;
+    padding: 0.35rem;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+.live-player-container:hover .live-shift-bar,
+.live-shift-bar:focus-within {
+    opacity: 1;
+}
+.live-player-container:fullscreen #liveShiftBar {
+    left: auto;
 }
