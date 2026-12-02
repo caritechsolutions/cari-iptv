@@ -4,7 +4,7 @@ import 'package:cari_tv/models/channel.dart';
 import 'package:cari_tv/models/epg.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Channel channel({Object? hours}) => Channel.fromJson({'id': 7, 'name': 'One', 'slug': 'one', 'stream_url': 'https://pack/one/live/master.m3u8', if (hours != null) 'timeshift_hours': hours});
+Channel channel({Object? hours}) => Channel.fromJson({'id': 7, 'name': 'One', 'slug': 'one', 'stream_url': 'https://pack/one/live/master.m3u8', 'timeshift_hours': hours});
 
 EpgProgramme programme(DateTime start, DateTime end) => EpgProgramme(id: 1, channelId: 7, title: 'News', description: null, start: start, end: end, category: null);
 
