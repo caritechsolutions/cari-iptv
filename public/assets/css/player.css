@@ -5398,3 +5398,22 @@ img { max-width: 100%; display: block; }
     bottom: 3.5rem;
     justify-content: center;
 }
+.live-replay-buttons {
+    display: flex;
+    flex: none;
+    gap: 0.4rem;
+    pointer-events: auto;
+}
+.live-replay-jump {
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 8px;
+    padding: 0.4rem 0.6rem;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.live-replay-jump:hover {
+    background: rgba(255, 255, 255, 0.18);
+}

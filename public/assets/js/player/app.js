@@ -2211,8 +2211,41 @@ const CariApp = (function() {
             box.appendChild(bar);
         }
         bar.innerHTML = `<span class="live-replay-label"><i class="lucide-rotate-ccw"></i> ${mode === 'catchup' ? 'Replaying' : 'From the start'}: <strong>${CariUI.esc(title || channel.name || '')}</strong></span>
-            <button class="live-replay-live" id="liveReplayLiveBtn"><i class="lucide-radio"></i> Back to live</button>`;
+            <span class="live-replay-buttons">
+                <button class="live-replay-jump" id="liveReplayBack" title="Back ${REPLAY_JUMP_SECONDS} seconds (Left arrow)"><i class="lucide-rewind"></i> ${REPLAY_JUMP_SECONDS}s</button>
+                <button class="live-replay-jump" id="liveReplayFwd" title="Forward ${REPLAY_JUMP_SECONDS} seconds (Right arrow)">${REPLAY_JUMP_SECONDS}s <i class="lucide-fast-forward"></i></button>
+                <button class="live-replay-live" id="liveReplayLiveBtn"><i class="lucide-radio"></i> Back to live</button>
+            </span>`;
         document.getElementById('liveReplayLiveBtn').addEventListener('click', () => playLiveChannel(channel));
+        document.getElementById('liveReplayBack').addEventListener('click', () => replayJump(-REPLAY_JUMP_SECONDS));
+        document.getElementById('liveReplayFwd').addEventListener('click', () => replayJump(REPLAY_JUMP_SECONDS));
+    }
+
+    const REPLAY_JUMP_SECONDS = 10;
+
+    /** Moves a replay back or forward, staying inside what can be played. */
+    function replayJump(seconds) {
+        const video = document.getElementById('liveVideo');
+        if (!video || !liveReplay) return;
+        let lo = 0;
+        let hi = isFinite(video.duration) ? video.duration : Infinity;
+        try {
+            if (shakaPlayer) {
+                const range = shakaPlayer.seekRange();
+                if (range && isFinite(range.start)) lo = range.start;
+                if (range && isFinite(range.end)) hi = range.end;
+            }
+        } catch (e) {}
+        video.currentTime = Math.min(Math.max(video.currentTime + seconds, lo), Math.max(lo, hi - 1));
+    }
+
+    /** Left / Right arrows jump a replay (not while typing somewhere). */
+    function replayKeys(e) {
+        if (!liveReplay || e.altKey || e.ctrlKey || e.metaKey) return;
+        const t = e.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+        if (e.key === 'ArrowLeft') { replayJump(-REPLAY_JUMP_SECONDS); e.preventDefault(); }
+        else if (e.key === 'ArrowRight') { replayJump(REPLAY_JUMP_SECONDS); e.preventDefault(); }
     }
 
     /** A short message over the player. */
@@ -2228,6 +2261,7 @@ const CariApp = (function() {
 
     function clearReplay() {
         liveReplay = null;
+        document.removeEventListener('keydown', replayKeys, true);
         const bar = document.getElementById('liveReplayBar');
         if (bar) bar.remove();
         const video = document.getElementById('liveVideo');
@@ -2293,6 +2327,7 @@ const CariApp = (function() {
         } catch (e) {}
         video.controls = true;      // a seek bar and pause for the replay
         showReplayBar(channel, programme.title, info.mode);
+        document.addEventListener('keydown', replayKeys, true);
         // a recording that has finished hands back to live TV
         video._replayEnded = () => { if (liveReplay && liveReplay.channel.id === channel.id) playLiveChannel(channel); };
         video.addEventListener('ended', video._replayEnded);
