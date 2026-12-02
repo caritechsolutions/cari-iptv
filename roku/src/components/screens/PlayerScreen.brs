@@ -90,6 +90,8 @@ sub init()
     m.subsOn = false
     m.restart = invalid     ' the programme Rewind would start again on live TV
     m.shift = invalid
+    m.fallbacks = []
+    m.reaskStamp = 0
 
     m.url = ""
     m.live = false
@@ -168,10 +170,30 @@ function adContext(c as object) as object
     return ctx
 end function
 
+' Another edge to carry on from, when the one in use stops answering. True when one was tried.
+function tryFallback() as boolean
+    c = m.pending
+    if c = invalid or m.fallbacks = invalid or m.fallbacks.Count() = 0 then return false
+    nextUrl = m.fallbacks.Shift()
+    at = 0
+    if c.live <> true and m.video.position <> invalid then at = Int(m.video.position)
+    left = m.fallbacks
+    c.url = nextUrl
+    startContent(c, at)
+    m.fallbacks = left
+    return true
+end function
+
 sub startContent(c as object, startAt as integer)
     m.errorBox.visible = false
     m.top.failed = false
     m.url = c.url
+    m.fallbacks = []
+    if c.fallbacks <> invalid then
+        for each u in c.fallbacks
+            m.fallbacks.Push(u)
+        end for
+    end if
     m.live = (c.live = true)
     resetVodState()
 
@@ -896,6 +918,16 @@ sub onState()
     end if
 
     if state = "error" then
+        ' live TV and replays: another edge first, then a fresh address from the server
+        if m.pending <> invalid and (m.pending.live = true or m.pending.type = "timeshift") and not m.top.mini then
+            if tryFallback() then return
+            nowS = CreateObject("roDateTime").AsSeconds()
+            if m.pending.live = true and nowS - m.reaskStamp > 30 then
+                m.reaskStamp = nowS
+                m.top.liveRequest = m.pending.id
+                return
+            end if
+        end if
         ' technical detail for support: what the player reported, and for which address
         detail = ""
         if m.video.errorStr <> invalid then detail = m.video.errorStr

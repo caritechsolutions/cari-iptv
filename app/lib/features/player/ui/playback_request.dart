@@ -20,6 +20,7 @@ class PlaybackRequest {
     this.seriesId,
     this.channelId,
     this.categoryId,
+    this.fallbackUrls = const [],
   });
 
   /// movie | episode | channel (matches the watch-progress content_type), or
@@ -42,10 +43,13 @@ class PlaybackRequest {
   final int? channelId;
   final int? categoryId;
 
+  /// Other edges serving the same stream, tried in order when [streamUrl] fails.
+  final List<String> fallbackUrls;
+
   factory PlaybackRequest.channel({required int id, required String title, required String streamUrl, String? logoUrl, int? categoryId}) =>
       PlaybackRequest(contentType: 'channel', contentId: id, title: title, streamUrl: streamUrl, logoUrl: logoUrl, isLive: true, channelId: id, categoryId: categoryId);
 
-  PlaybackRequest copyWith({int? resumeFromSeconds, String? streamUrl}) => PlaybackRequest(
+  PlaybackRequest copyWith({int? resumeFromSeconds, String? streamUrl, List<String>? fallbackUrls}) => PlaybackRequest(
         contentType: contentType,
         contentId: contentId,
         title: title,
@@ -62,5 +66,6 @@ class PlaybackRequest {
         seriesId: seriesId,
         channelId: channelId,
         categoryId: categoryId,
+        fallbackUrls: fallbackUrls ?? this.fallbackUrls,
       );
 }

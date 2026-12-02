@@ -176,6 +176,18 @@ function LoadPlayback(req as object, cfg as object) as object
         if IsLocked(owner, otype, req.ent) then return { ok: false, status: 403, code: "LOCKED", message: "This is not included in your subscription." }
     end if
     url = AbsUrl(c.stream_url, cfg.apiBase)
+    fallbacks = []
+    if ctype = "channel" then
+        ' live TV: the server names the edge to play from (and others to fall back on)
+        pr = ApiCall({ path: "/channels/" + id.ToStr() + "/play" }, cfg)
+        if pr.ok and IsAA(pr.data) and Str2(pr.data.url) <> "" then
+            url = Str2(pr.data.url)
+            fallbacks = StringList(pr.data.fallback_urls)
+        else if pr.code = "GEO_BLOCKED" or pr.code = "NOT_ENTITLED" or pr.code = "RATE_LIMITED" or pr.code = "UNAUTHORIZED" then
+            return { ok: false, status: pr.status, code: pr.code, message: pr.message, data: { type: ctype, id: id } }
+        end if
+        ' any other failure (an older server): the channel's own address, as before
+    end if
     if url = "" then return { ok: false, status: 404, code: "NO_STREAM", message: "This title has no video yet." }
     title = Str2(c.title)
     if ctype = "channel" then title = Str2(c.name)
@@ -199,6 +211,7 @@ function LoadPlayback(req as object, cfg as object) as object
 
     data = { url: url, title: title, live: (ctype = "channel"), type: ctype, id: id, number: 0, logo: "", now: "", nxt: "", nowStart: 0, nowEnd: 0,
              startAt: Int2(req.startAt), nextEpisodeId: 0, nextTitle: "", seriesId: 0, introStart: -1, introEnd: -1, creditsStart: -1 }
+    data.fallbacks = fallbacks
     data.subtitles = []
     data.shift = 0
     data.categoryId = Int2(c.category_id)
@@ -364,6 +377,7 @@ function LoadTimeshift(req as object, cfg as object) as object
     if title = "" then title = Str2(r.data.channel_name)
     data = { url: Str2(r.data.url), title: title, live: false, type: "timeshift", id: Int2(req.id), number: 0, logo: "", now: "", nxt: "", nowStart: 0, nowEnd: 0,
              startAt: 0, nextEpisodeId: 0, nextTitle: "", seriesId: 0, introStart: -1, introEnd: -1, creditsStart: -1, subtitles: [], categoryId: 0, shift: 0 }
+    data.fallbacks = StringList(r.data.fallback_urls)
     ' a step back from live TV begins a little behind live, not at the start of the recording
     if Int2(req.behind) > 0 then data.startAt = BehindLivePosition(CreateObject("roDateTime").AsSeconds(), Int2(req.start), Int2(req.behind))
     return { ok: true, status: 200, code: "", message: "", data: data }

@@ -45,6 +45,16 @@ class ContentRepository {
     return Channel.fromJson(res.envelope.dataAsJson);
   }
 
+  /// Where to play a live channel from: an edge the server chose for this
+  /// viewer (the address carries a short-lived token) and other edges to fall
+  /// back on. Asked every time and never cached. Throws an ApiException with
+  /// code GEO_BLOCKED, NOT_ENTITLED or RATE_LIMITED when the viewer may not watch.
+  Future<({String url, List<String> fallbacks})> play(int channelId) async {
+    final res = await _api.get('/channels/$channelId/play');
+    final j = res.envelope.dataAsJson;
+    return (url: asString(j['url']), fallbacks: asStringList(j['fallback_urls']));
+  }
+
   Future<Page<Movie>> movies({
     int? categoryId,
     bool? featured,

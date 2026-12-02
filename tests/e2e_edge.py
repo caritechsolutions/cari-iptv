@@ -187,7 +187,8 @@ def main():
     st, m = api('/api/v1/manifest', jwt)
     check(st == 200 and 'data' in m, m)
     php("(new CariIPTV\\Services\\EdgeService())->saveConfig(['rate_play' => '4']);")
-    time.sleep(max(0, 61 - int(time.time()) % 60) if int(time.time()) % 60 > 50 else 0)      # not across a minute boundary
+    shutil.rmtree(os.path.join(ROOT, 'storage', 'cache', 'shared', 'rl'), ignore_errors=True)   # the plays above were counted too
+    if int(time.time()) % 60 > 50: time.sleep(61 - int(time.time()) % 60)                      # not across a minute boundary
     codes = [api(f"/api/v1/channels/{out['ch']}/play", jwt)[0] for _ in range(7)]
     check(codes.count(200) <= 4 and 429 in codes and codes[0] == 200, f'play limit of 4 a minute gave {codes}')
     php("(new CariIPTV\\Services\\EdgeService())->saveConfig(['rate_play' => '90']);")

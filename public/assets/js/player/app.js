@@ -2333,12 +2333,23 @@ const CariApp = (function() {
     async function playTimeshift(channel, programme, behindLive) {
         const start = Math.floor(new Date(programme.start_time).getTime() / 1000);
         const end = programme.end_time ? Math.floor(new Date(programme.end_time).getTime() / 1000) : null;
+        const video0 = document.getElementById('liveVideo');
+        if (!video0) return;
         let info;
         try {
-            const res = await CariAPI.getTimeshift(channel.id, start, end);
-            info = res && res.data;
+            // asks the middleware and starts playing from the edge it names
+            info = await startDelivery(video0, channel.id, () => CariAPI.getTimeshift(channel.id, start, end), true);
         } catch (err) {
             info = null;
+            if (err && err.loadFailed) {        // the address was given but would not play: back to live TV
+                liveNotice('That programme could not be played right now.');
+                playLiveChannel(channel);
+                return;
+            }
+            if (err && err.code && err.code !== 'NOT_AVAILABLE' && err.code !== 'TOO_OLD') {
+                liveNotice(err.message);        // what is playing carries on
+                return;
+            }
         }
         if (!info || !info.url) {
             liveNotice('That programme is not available to replay.');
@@ -2370,12 +2381,7 @@ const CariApp = (function() {
         const restartBtn = document.getElementById('liveRestartBtn');
         if (restartBtn) restartBtn.style.display = 'none';
 
-        if (window.shaka) {
-            await initShakaPlayer(video, info.url);
-        } else {
-            video.src = info.url;
-            await autoplayWithFallback(video);
-        }
+        // (the stream itself was started above, from the address the middleware gave)
         // begin at the programme's start, whatever the player's habit with growing streams
         try {
             if (shakaPlayer && info.mode === 'startover') {
@@ -2521,9 +2527,24 @@ const CariApp = (function() {
             });
         }
 
-        if (url && window.shaka) {
+        // the address comes from the middleware (an edge chosen for this viewer); the
+        // channel's own address is used only when the middleware cannot be asked
+        let started = false;
+        try {
+            await startDelivery(video, channel.id, () => CariAPI.getPlay(channel.id), false);
+            started = true;
+        } catch (err) {
+            if (liveActiveChannelId !== channel.id) return;
+            if (err && err.code) {            // not available here, not in the package, too many requests
+                if (shakaPlayer) { try { await shakaPlayer.destroy(); } catch {} shakaPlayer = null; }
+                video.removeAttribute('src'); video.load();
+                liveNotice(err.message);
+                return;
+            }
+        }
+        if (!started && url && window.shaka) {
             await initShakaPlayer(video, url);
-        } else if (url) {
+        } else if (!started && url) {
             video.src = url;
             await autoplayWithFallback(video);
         }
@@ -4451,7 +4472,8 @@ const CariApp = (function() {
         }, { once: true });
     }
 
-    async function initShakaPlayer(videoEl, url, drmConfig) {
+    async function initShakaPlayer(videoEl, url, drmConfig, strict) {
+        if (!strict) stopDelivery();        // something else is being played now: no edge address to look after
         // Destroy existing instance
         if (shakaPlayer) {
             try { await shakaPlayer.destroy(); } catch {}
@@ -4531,12 +4553,113 @@ const CariApp = (function() {
             applyCCState();
         } catch (err) {
             console.error('Shaka load error:', err);
-            // Fallback to direct source
             try { await shakaPlayer.destroy(); } catch {}
             shakaPlayer = null;
+            if (strict) throw err;      // the caller has another address to try
+            // Fallback to direct source
             videoEl.src = url;
             await autoplayWithFallback(videoEl);
         }
+    }
+
+    // ---- live TV and replays through the edges ---------------------------------
+    // The middleware gives an address on an edge, valid for some hours, and other
+    // edges to fall back on. liveDelivery remembers what is playing so that a failed
+    // edge or an address that has run out can be replaced without the viewer doing anything.
+    let liveDelivery = null;      // { channelId, ask(), urls[], renewTimer, askedAt, replay }
+
+    function stopDelivery() {
+        if (liveDelivery && liveDelivery.renewTimer) clearTimeout(liveDelivery.renewTimer);
+        liveDelivery = null;
+    }
+
+    /** Plays the first address that works. Returns false when none did. */
+    async function loadFirstWorking(video, urls) {
+        for (let i = 0; i < urls.length; i++) {
+            try {
+                if (window.shaka && shaka.Player.isBrowserSupported()) {
+                    await initShakaPlayer(video, urls[i], null, true);
+                } else {
+                    video.src = urls[i];
+                    await autoplayWithFallback(video);
+                }
+                if (liveDelivery) liveDelivery.urls = urls.slice(i);
+                return true;
+            } catch (e) {
+                console.warn('[CariApp] stream address ' + (i + 1) + ' of ' + urls.length + ' failed');
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Starts a delivery: ask() asks the middleware and resolves to {url, fallback_urls, expires_in}.
+     * Returns that answer once something is playing; throws what the middleware said otherwise.
+     */
+    async function startDelivery(video, channelId, ask, replay) {
+        const res = await ask();        // a refusal leaves what is playing untouched
+        const info = res && res.data;
+        if (!info || !info.url) throw new Error('No stream address');
+        stopDelivery();
+        const mine = liveDelivery = { channelId: channelId, ask: ask, urls: [], renewTimer: null, askedAt: Date.now(), replay: !!replay };
+        const ok = await loadFirstWorking(video, [info.url].concat(info.fallback_urls || []));
+        if (liveDelivery !== mine) return info;       // the viewer moved on while it loaded
+        if (!ok) { stopDelivery(); const e = new Error('The stream could not be started.'); e.loadFailed = true; throw e; }
+        watchDelivery(video, mine, info);
+        return info;
+    }
+
+    function watchDelivery(video, mine, info) {
+        // a fresh address shortly before this one runs out
+        if (info.expires_in > 0) {
+            mine.renewTimer = setTimeout(() => { if (liveDelivery === mine) renewDelivery(video, mine, true); }, Math.max(60, info.expires_in - 120) * 1000);
+        }
+        // an edge that stops answering while we watch
+        if (shakaPlayer) {
+            shakaPlayer.addEventListener('error', (e) => {
+                const d = e.detail || {};
+                if (liveDelivery !== mine || d.severity !== 2) return;      // 2 = cannot carry on
+                renewDelivery(video, mine, false);
+            });
+        }
+    }
+
+    /** Carries on from another edge (or with a new address), keeping a replay's place. */
+    async function renewDelivery(video, mine, planned) {
+        if (liveDelivery !== mine || mine.busy) return;
+        if (!document.body.contains(video)) { stopDelivery(); return; }      // the viewer left the page
+        mine.busy = true;
+        const at = mine.replay ? video.currentTime : null;
+        const wasPaused = video.paused;
+        try {
+            let urls = planned ? [] : mine.urls.slice(1);        // the edge in use has failed: the next one
+            if (!urls.length) {
+                if (!planned && Date.now() - mine.askedAt < 15000) { mine.busy = false; return; }   // asked moments ago: do not hammer
+                mine.askedAt = Date.now();
+                const res = await mine.ask();
+                const info = res && res.data;
+                if (liveDelivery !== mine || !info || !info.url) { mine.busy = false; return; }
+                urls = [info.url].concat(info.fallback_urls || []);
+                if (mine.renewTimer) clearTimeout(mine.renewTimer);
+                mine.renewTimer = null;
+                mine.next = info;
+            }
+            const ok = await loadFirstWorking(video, urls);
+            if (liveDelivery !== mine) return;
+            if (ok) {
+                if (at !== null) { try { video.currentTime = at; } catch (e) {} }
+                if (wasPaused) { try { video.pause(); } catch (e) {} }
+                watchDelivery(video, mine, mine.next || { expires_in: 0 });
+                mine.next = null;
+            } else if (!planned) {
+                liveNotice('The stream stopped. Trying again shortly.');
+                setTimeout(() => { mine.busy = false; renewDelivery(video, mine, false); }, 16000);
+                return;
+            }
+        } catch (e) {
+            if (e && e.code) { liveNotice(e.message); stopDelivery(); return; }
+        }
+        mine.busy = false;
     }
 
     /**

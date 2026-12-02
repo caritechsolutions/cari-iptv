@@ -103,7 +103,10 @@ const CariAPI = (function() {
 
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            throw new Error(err.error?.message || 'Request failed');
+            const e = new Error(err.error?.message || 'Request failed');
+            e.code = err.error?.code || '';     // GEO_BLOCKED, NOT_ENTITLED, RATE_LIMITED ...
+            e.status = res.status;
+            throw e;
         }
 
         return res.json();
@@ -192,6 +195,12 @@ const CariAPI = (function() {
         return get('/channels/' + channelId + '/timeshift?start=' + start + (end ? '&end=' + end : ''));
     }
 
+    // Where to play a live channel from: an edge chosen for this viewer, with a token,
+    // and other edges to fall back on. Ask each time Play is pressed.
+    function getPlay(channelId) {
+        return get('/channels/' + channelId + '/play');
+    }
+
     function getProgrammeInfo(title, description, channelId) {
         let url = '/epg/programme-info?title=' + encodeURIComponent(title);
         if (description) url += '&description=' + encodeURIComponent(description);
@@ -259,7 +268,7 @@ const CariAPI = (function() {
         isAuthenticated, getUser, clearAuth, logout, refreshToken,
         getAppConfig, getLayout, getNavigation, getPages, getManifest,
         getChannels, getChannel, getMovies, getMovie, getSeries, getSeriesDetail, getEpisode,
-        getCategories, getPerson, search, getEpg, getTimeshift, getProgrammeInfo,
+        getCategories, getPerson, search, getEpg, getTimeshift, getPlay, getProgrammeInfo,
         updateWatchProgress, getWatchProgress, getBatchWatchProgress, getContinueWatching, toggleWatchlist, getWatchlist, getEntitlements,
         subscribeTo, unsubscribeFrom, updateProfile,
         rateContent, getRating,

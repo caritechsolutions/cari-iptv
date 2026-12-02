@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../core/util/time.dart';
 import '../../../core/widgets/app_back_button.dart';
 import '../../../core/widgets/app_image.dart';
@@ -86,6 +87,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
   late final QualityMemory _quality;
   HlsMaster? _master;
   HlsVariant? _variant;
+
+  /// When the server was last asked for a fresh live address after a failure
+  /// (not more than once every 30 seconds).
+  DateTime? _reaskedAt;
+  bool _switchingEdge = false;
   _PendingFailure? _pendingFailure;
   String? _note;
   Timer? _noteTimer;
@@ -176,6 +182,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
         return;
       }
     }
+    // Live TV plays from the edge the server names for this viewer.
+    if (_isLiveChannel && !await _askLiveAddress()) return;
     final masterFuture = _loadMaster();
     try {
       _ads = await ref.read(playbackAdsProvider(_req).future).timeout(const Duration(seconds: 6));
@@ -189,6 +197,48 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
     } else {
       _startContent();
     }
+  }
+
+  bool get _isLiveChannel => _req.isLive && _req.contentType == 'channel';
+
+  /// Asks the server where to play this channel from. Returns false when the
+  /// viewer may not watch it (the reason is then on screen). Any other failure
+  /// keeps the address the channel list gave, as before edges existed.
+  Future<bool> _askLiveAddress() async {
+    try {
+      final p = await ref.read(contentRepositoryProvider).play(_req.contentId);
+      if (p.url.isNotEmpty) _req = _req.copyWith(streamUrl: p.url, fallbackUrls: p.fallbacks);
+    } on ApiException catch (e) {
+      if (e.code == 'GEO_BLOCKED' || e.code == 'NOT_ENTITLED' || e.code == 'RATE_LIMITED') {
+        if (mounted) _reportError(e.message);
+        return false;
+      }
+    } catch (_) {
+      // keep the address already in hand
+    }
+    return mounted;
+  }
+
+  /// Carries on from another edge after a failure: the next fallback address,
+  /// or (live TV, at most every 30 seconds) a fresh address from the server.
+  /// Returns true when playback was restarted.
+  Future<bool> _tryAnotherEdge() async {
+    final at = _req.isLive ? null : _position.inSeconds;
+    if (_req.fallbackUrls.isNotEmpty) {
+      _req = _req.copyWith(streamUrl: _req.fallbackUrls.first, fallbackUrls: _req.fallbackUrls.sublist(1));
+    } else if (_isLiveChannel && (_reaskedAt == null || DateTime.now().difference(_reaskedAt!) > const Duration(seconds: 30))) {
+      _reaskedAt = DateTime.now();
+      final before = _req.streamUrl;
+      if (!await _askLiveAddress() || _req.streamUrl == before) return false;
+    } else {
+      return false;
+    }
+    if (!mounted) return false;
+    _variant = null;
+    _master = await _loadMaster();
+    if (!mounted) return false;
+    await _initController(_startUrl(), resumeFrom: at);
+    return true;
   }
 
   Future<void> _startContent() async {
@@ -374,6 +424,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
     // A fallback that was in flight has just failed too.
     _flushPendingFailure('failed');
 
+    // Another edge may still be serving this stream.
+    final viaEdge = _req.fallbackUrls.isNotEmpty || (_isLiveChannel && _req.streamUrl.contains('/t/'));
+    if (viaEdge && error.kind != PlaybackErrorKind.unsupportedFormat && !_switchingEdge) {
+      _switchingEdge = true;
+      unawaited(_tryAnotherEdge().then((ok) {
+        _switchingEdge = false;
+        if (!ok && mounted) _showPlaybackError(error);
+      }));
+      return;
+    }
+
     final master = _master;
     if (error.kind == PlaybackErrorKind.unsupportedFormat && master != null) {
       final failed = _variant ?? _guessFailedVariant(master, error);
@@ -391,6 +452,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
     }
     setState(() => _error = error);
     // A stream error is an exit from full screen: back to portrait + system bars.
+    unawaited(_fs.exit());
+  }
+
+  /// The error screen, after another edge could not take over.
+  void _showPlaybackError(PlaybackError error) {
+    _emitPlaybackError(error, outcome: 'failed', failed: _variant);
+    setState(() => _error = error);
     unawaited(_fs.exit());
   }
 
@@ -555,6 +623,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
     _error = null;
     _position = Duration.zero;
     setState(() {});
+    if (!await _askLiveAddress()) return;
     _master = await _loadMaster();
     if (!mounted) return;
     await _initController(_startUrl());

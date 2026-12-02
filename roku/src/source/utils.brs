@@ -200,3 +200,13 @@ function ShiftWindowStart(nowS as integer, hours as integer) as integer
     if span > 7200 then span = 7200
     return nowS - span + 120
 end function
+
+' A list of the non-empty strings in `v` (anything else gives an empty list).
+function StringList(v as dynamic) as object
+    out = []
+    if type(v) <> "roArray" then return out
+    for each x in v
+        if (type(x) = "roString" or type(x) = "String") and x <> "" then out.Push(x)
+    end for
+    return out
+end function

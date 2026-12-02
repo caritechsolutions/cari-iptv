@@ -34,6 +34,7 @@ Future<void> _replay(BuildContext context, WidgetRef ref, Channel channel, EpgPr
         title: p.title,
         subtitle: channel.name,
         streamUrl: t.url,
+        fallbackUrls: t.fallbacks,
         logoUrl: channel.logoUrl,
         channelId: channel.id,
         categoryId: channel.categoryId,
