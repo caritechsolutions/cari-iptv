@@ -50,8 +50,8 @@ void main() {
   });
 
   test('fallback addresses from the server: only real, non-empty strings', () {
-    expect(asStringList(['https://a', '', 5, null, 'https://b']), ['https://a', 'https://b']);
-    expect(asStringList(null), isEmpty);
-    expect(asStringList('https://a'), isEmpty);
+    expect(asUrlList(['https://a', '', 5, null, 'https://b']), ['https://a', 'https://b']);
+    expect(asUrlList(null), isEmpty);
+    expect(asUrlList('https://a'), isEmpty);
   });
 }

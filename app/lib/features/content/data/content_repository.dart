@@ -52,7 +52,7 @@ class ContentRepository {
   Future<({String url, List<String> fallbacks})> play(int channelId) async {
     final res = await _api.get('/channels/$channelId/play');
     final j = res.envelope.dataAsJson;
-    return (url: asString(j['url']), fallbacks: asStringList(j['fallback_urls']));
+    return (url: asString(j['url']), fallbacks: asUrlList(j['fallback_urls']));
   }
 
   Future<Page<Movie>> movies({

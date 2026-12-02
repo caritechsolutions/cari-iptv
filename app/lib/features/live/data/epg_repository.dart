@@ -30,7 +30,7 @@ class EpgRepository {
       if (end != null) 'end': end.toUtc().millisecondsSinceEpoch ~/ 1000,
     });
     final j = res.envelope.dataAsJson;
-    return (url: asString(j['url']), mode: asString(j['mode']), fallbacks: asStringList(j['fallback_urls']));
+    return (url: asString(j['url']), mode: asString(j['mode']), fallbacks: asUrlList(j['fallback_urls']));
   }
 
   /// Flat programme list for one channel (limit fixed at 200 server-side).

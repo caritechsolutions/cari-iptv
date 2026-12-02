@@ -52,10 +52,6 @@ String? asStringOrNull(Object? v) {
 
 String asString(Object? v, [String fallback = '']) => asStringOrNull(v) ?? fallback;
 
-/// The non-empty strings of a JSON list (anything else gives an empty list).
-List<String> asStringList(Object? v) =>
-    v is List ? v.whereType<String>().where((s) => s.isNotEmpty).toList(growable: false) : const <String>[];
-
 Json asJson(Object? v) {
   if (v is Map<String, dynamic>) return v;
   if (v is Map) return v.map((k, val) => MapEntry(k.toString(), val));
@@ -79,6 +75,11 @@ List<int> asIntList(Object? v) {
   }
   return const [];
 }
+
+/// Addresses from a JSON list: only the entries that are non-empty strings
+/// (anything that is not a list gives an empty list).
+List<String> asUrlList(Object? v) =>
+    v is List ? v.whereType<String>().where((s) => s.isNotEmpty).toList(growable: false) : const <String>[];
 
 /// `genres` may be a JSON array, a JSON-encoded string, or a comma list.
 List<String> asStringList(Object? v) {
