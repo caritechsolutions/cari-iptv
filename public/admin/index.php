@@ -347,6 +347,24 @@ $router->group(['prefix' => 'admin', 'middleware' => ['auth']], function ($route
 
     // Advertising - Reports
     $router->get('/ads/reports', [AdController::class, 'reports']);
+    // Edges, geo-blocking and delivery
+    $router->get('/edges', [\CariIPTV\Controllers\Admin\EdgeController::class, 'index']);
+    $router->get('/edges/data', [\CariIPTV\Controllers\Admin\EdgeController::class, 'data']);
+    $router->post('/edges/store', [\CariIPTV\Controllers\Admin\EdgeController::class, 'store']);
+    $router->get('/edges/geo', [\CariIPTV\Controllers\Admin\EdgeController::class, 'geo']);
+    $router->post('/edges/geo/save', [\CariIPTV\Controllers\Admin\EdgeController::class, 'saveGeo']);
+    $router->post('/edges/geo/rules/save', [\CariIPTV\Controllers\Admin\EdgeController::class, 'saveRule']);
+    $router->post('/edges/geo/rules/{id}/delete', [\CariIPTV\Controllers\Admin\EdgeController::class, 'deleteRule']);
+    $router->get('/edges/geo/titles', [\CariIPTV\Controllers\Admin\EdgeController::class, 'searchTitles']);
+    $router->post('/edges/geo/database', [\CariIPTV\Controllers\Admin\EdgeController::class, 'updateGeoDb']);
+    $router->get('/edges/geo/lookup', [\CariIPTV\Controllers\Admin\EdgeController::class, 'lookup']);
+    $router->post('/edges/keys/rotate', [\CariIPTV\Controllers\Admin\EdgeController::class, 'rotateKey']);
+    $router->post('/edges/cut-off', [\CariIPTV\Controllers\Admin\EdgeController::class, 'cutOff']);
+    $router->post('/edges/{id}/update', [\CariIPTV\Controllers\Admin\EdgeController::class, 'update']);
+    $router->post('/edges/{id}/flag', [\CariIPTV\Controllers\Admin\EdgeController::class, 'flag']);
+    $router->post('/edges/{id}/secret', [\CariIPTV\Controllers\Admin\EdgeController::class, 'secret']);
+    $router->post('/edges/{id}/delete', [\CariIPTV\Controllers\Admin\EdgeController::class, 'delete']);
+
     $router->get('/ads/{id}/report', [AdController::class, 'campaignReport']);
 
     // Advertising - AI & Uploads

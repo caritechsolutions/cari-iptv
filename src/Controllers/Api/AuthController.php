@@ -90,6 +90,14 @@ class AuthController extends BaseApiController
      */
     public function login(): void
     {
+        // a flood of sign-in attempts from one address is slowed down (generous: a hotel shares one address)
+        $edgeCfg = (new \CariIPTV\Services\EdgeService())->config();
+        $ip = \CariIPTV\Services\GeoService::clientIp($_SERVER, $edgeCfg['ip_source']);
+        if ($edgeCfg['rate_login'] > 0 && $ip !== '' && \CariIPTV\Core\Cache::hit('login:' . $ip, 60) > $edgeCfg['rate_login']) {
+            header('Retry-After: 30');
+            $this->error('Too many sign-in attempts from this network. Please wait a moment and try again.', 429, 'RATE_LIMITED');
+            return;
+        }
         $input = $this->getJsonInput();
 
         $identity = trim($input['identity'] ?? '');

@@ -320,3 +320,35 @@ returns the viewer to the link page after signing in (same-site paths only).
   access tokens can be added here later.
 - `GET /api/v1/epg` accepts `past_hours` (1 to 168, default 3) so guides can reach back.
 - No migration: the `catchup_days` / `catchup_period_type` columns already existed.
+
+
+## 15. Edge delivery, load balancing, geo-blocking (Dec 2026)
+
+Viewers fetch video from edges (`cariedge`, in the Caricoder2 repository). The middleware
+chooses the edge and signs a token; apps never hold an edge address.
+
+- `GET /api/v1/channels/{id}/play` (Bearer) returns
+  `{url, fallback_urls[], expires_in, via: "edge"|"direct", country}`.
+  **Apps must ask this before playing live TV** and not use `stream_url` from the channel list.
+  Play `url`; on a playback failure try each of `fallback_urls` in order; if those fail too, or
+  after `expires_in` seconds, ask again. `via: "direct"` means the channel is not on the packager
+  or no edge is up: `url` is then the channel's own address, as before.
+- `GET /api/v1/channels/{id}/timeshift` now also returns `fallback_urls` and `expires_in`, and its
+  `url` / `live_url` point at an edge when one is up.
+- Errors from both: `403 GEO_BLOCKED` ("This is not available in your country."),
+  `403 NOT_ENTITLED` (the same rule the apps apply, now enforced on the server too),
+  `429 RATE_LIMITED` (with `Retry-After`).
+- `POST /api/v1/edge/report` is for edges only (`Authorization: Bearer EDGE_ID:SECRET`).
+- Token: `kid.iat.exp.uid.cc.scope.nonce.signature`, HMAC-SHA256, carried in the path
+  (`https://EDGE:PORT/t/TOKEN/NAME/live/master.m3u8`). Lifetime 6 h by default.
+- Admin: **Delivery > Edges** (registry, map, live numbers, install command) and
+  **Delivery > Geo-blocking & Delivery** (service country list, per-title rules, country list
+  update, token lifetime, limits, signing keys, cutting a viewer off).
+- Migration `042_edge_delivery.sql`: tables `edges`, `geo_rules`. Settings group `edge`.
+- Shared answers (`/manifest`, `/epg`) are reused for a few seconds (APCu, or files under
+  `storage/cache/shared`). Sign-in is limited per address, play requests per account.
+- Scripts: `scripts/edge-cert.sh` (wildcard certificate through Cloudflare DNS),
+  `scripts/geoip-update.php` (country list, monthly), `scripts/loadtest.py`.
+- Tests: `tests/edge_delivery_test.php`, `tests/e2e_edge.py` (need a TEST database).
+- Not done yet: movies and series still play from the VOD server directly (no token, and
+  geo rules on them are stored but not enforced); blocked titles are not hidden from listings.

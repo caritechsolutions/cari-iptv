@@ -717,6 +717,18 @@
                 </div>
 
                 <div class="nav-section">
+                    <div class="nav-section-title">Delivery</div>
+                    <a href="/admin/edges" class="nav-item <?= ($pageTitle ?? '') === 'Edges' ? 'active' : '' ?>">
+                        <i class="lucide-globe"></i>
+                        <span>Edges</span>
+                    </a>
+                    <a href="/admin/edges/geo" class="nav-item <?= ($pageTitle ?? '') === 'Geo-blocking & Delivery' ? 'active' : '' ?>">
+                        <i class="lucide-shield"></i>
+                        <span>Geo-blocking &amp; Delivery</span>
+                    </a>
+                </div>
+
+                <div class="nav-section">
                     <div class="nav-section-title">Advertising</div>
                     <a href="/admin/ads" class="nav-item <?= in_array($pageTitle ?? '', ['Advertising', 'Create Campaign', 'Edit Campaign']) ? 'active' : '' ?>">
                         <i class="lucide-megaphone"></i>

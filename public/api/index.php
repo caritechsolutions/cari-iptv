@@ -133,6 +133,9 @@ $router->group(['prefix' => 'api/v1'], function ($router) {
     $router->get('/channels', [ContentController::class, 'channels'], ['api_auth']);
     $router->get('/channels/{id}', [ContentController::class, 'channel'], ['api_auth']);
     $router->get('/channels/{id}/timeshift', [ContentController::class, 'channelTimeshift'], ['api_auth']);
+    $router->get('/channels/{id}/play', [ContentController::class, 'channelPlay'], ['api_auth']);
+    // the edges report here (their own credential, not a viewer's)
+    $router->post('/edge/report', [\CariIPTV\Controllers\Api\EdgeController::class, 'report']);
 
     // Movies
     $router->get('/movies', [ContentController::class, 'movies'], ['api_auth']);

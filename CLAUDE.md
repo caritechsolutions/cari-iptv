@@ -1246,6 +1246,43 @@ sudo systemctl restart vod-server
 
 **Runtime dependencies:** FFmpeg 8+ (libx264, libx265, libsvtav1), MP4Box/GPAC (optional, FFmpeg fallback)
 
+## Edge Delivery, Load Balancing and Geo-blocking
+
+Video reaches viewers through edges (`cariedge`, a C daemon in the Caricoder2 repository, next to
+`caripack` the packager). The middleware never carries video: it picks an edge and signs a token.
+
+```
+App --play request--> Middleware (entitlement, country, edge choice, token)
+App <--edge address + token + fallbacks--
+App ==video==> cariedge (checks the token itself, serves from cache) <-- caripack (LAN only)
+cariedge --report every 5 s--> Middleware (viewers, Mb/s) and receives keys, cert, parent
+```
+
+| File | Purpose |
+|------|---------|
+| `src/Services/EdgeService.php` | Tokens, signing keys, edge registry, reports, edge choice (`pick`), geo rules, dashboard data |
+| `src/Services/GeoService.php` | Viewer address behind proxies, country lookup from `storage/geoip/country.bin` |
+| `src/Services/GeoUpdater.php` | Fetches DB-IP's free country list and builds the lookup file |
+| `src/Core/Cache.php` | Shared-answer cache and rate-limit counters (APCu or files) |
+| `src/Controllers/Api/ContentController.php` | `channelPlay`, `channelTimeshift`, `gate()` (limit, entitlement, geo) |
+| `src/Controllers/Api/EdgeController.php` | `POST /api/v1/edge/report` |
+| `src/Controllers/Admin/EdgeController.php` | Admin: Edges page and Geo-blocking & Delivery page |
+| `templates/admin/edges/` | The two admin pages (map uses Leaflet from `public/assets/vendor/leaflet`) |
+| `database/migrations/042_edge_delivery.sql` | `edges`, `geo_rules` |
+| `scripts/edge-cert.sh`, `scripts/geoip-update.php`, `scripts/loadtest.py` | Certificate, country list, load test |
+| `tests/edge_delivery_test.php`, `tests/e2e_edge.py` | Tests (TEST database only) |
+
+Rules to keep:
+- Apps get stream addresses only from `GET /channels/{id}/play` and `/channels/{id}/timeshift`.
+  Never hand out a packager address when an edge is up.
+- A channel is "on the packager" when its `stream_url` ends `/NAME/live/master.m3u8`; `NAME` is the
+  token's scope. Other channels are returned as they are (`via: "direct"`).
+- The token format is shared with `cariedge/src/token.c`: change both or neither.
+- An edge is healthy when it reported within `EdgeService::HEALTHY_SECONDS`.
+- Edge secrets are stored hashed; signing keys live in settings group `edge` (`sign_keys`).
+- The local test database is MariaDB: the admin login query uses MySQL's `->>` and fails there
+  (tests sign in another way). Production is MySQL 8.
+
 ## Project Status
 
 ### Completed (Phases 0-5)

@@ -30,7 +30,10 @@ class ContentController extends BaseApiController
     public function manifest(): void
     {
         $platform = $this->query('platform');
-        $manifest = $this->service->getManifest($platform);
+        // the same answer for every viewer: worked out once every few seconds, not once per request
+        $ttl = (new \CariIPTV\Services\EdgeService())->config()['shared_cache'];
+        $manifest = \CariIPTV\Core\Cache::remember('manifest:' . preg_replace('/[^a-z]/', '', strtolower((string) $platform)), $ttl,
+            fn() => $this->service->getManifest($platform));
 
         // Short cache - players should check manifest frequently
         header('Cache-Control: public, max-age=30, stale-while-revalidate=60');
@@ -85,6 +88,60 @@ class ContentController extends BaseApiController
     }
 
     /**
+     * Who is asking and from where, and whether they may watch this channel.
+     * Stops the request with the reason when they may not. Returns [subscriber id, country].
+     */
+    private function gate(array $channel): array
+    {
+        $uid = (int) ($_REQUEST['__subscriber_id'] ?? 0);
+        $edge = new \CariIPTV\Services\EdgeService();
+        $cfg = $edge->config();
+        if ($cfg['rate_play'] > 0 && $uid > 0 && \CariIPTV\Core\Cache::hit('play:' . $uid, 60) > $cfg['rate_play']) {
+            header('Retry-After: 30');
+            $this->error('Too many requests. Please wait a moment and try again.', 429, 'RATE_LIMITED');
+        }
+        // the same rule the apps apply before offering Play, enforced here as well
+        if (array_key_exists('is_free', $channel) && !$channel['is_free'] && $uid > 0) {
+            $ent = $this->service->getSubscriberEntitlements($uid);
+            $locked = empty($ent['has_subscription'])
+                || (!empty($channel['is_restricted']) && !in_array((int) $channel['id'], $ent['channels'] ?? [], true));
+            if ($locked) {
+                $this->error('This channel is part of a subscription package.', 403, 'NOT_ENTITLED');
+            }
+        }
+        $cc = $edge->viewerCountry();
+        if (!$edge->mayWatchHere('channel', (int) $channel['id'], $cc)) {
+            $this->error('This is not available in your country.', 403, 'GEO_BLOCKED');
+        }
+        return [$uid, $cc, $edge];
+    }
+
+    /**
+     * GET /api/v1/channels/{id}/play
+     * The address to play a live channel from: an edge chosen for this viewer, with a
+     * token, and one or two other edges to fall back on. Channels that are not on the
+     * packager (or when no edge is up) answer with the channel's own address.
+     */
+    public function channelPlay(string $id): void
+    {
+        $channel = $this->service->getChannel((int) $id);
+        if (!$channel) {
+            $this->notFound('Channel not found');
+        }
+        [$uid, $cc, $edge] = $this->gate($channel);
+        $d = $edge->deliver($channel, 'live/master.m3u8', $uid, $cc);
+        header('Cache-Control: no-store');
+        $this->ok([
+            'channel_id' => (int) $channel['id'],
+            'url' => $d['url'] ?? $channel['stream_url'],
+            'fallback_urls' => $d['fallback_urls'] ?? [],
+            'expires_in' => $d['expires_in'] ?? null,
+            'via' => $d ? 'edge' : 'direct',
+            'country' => $cc,
+        ]);
+    }
+
+    /**
      * GET /api/v1/channels/{id}/timeshift?start=UNIX[&end=UNIX]
      * The address that plays a channel from a past moment: start-over (no end, or an
      * end still to come) or catch-up (an end that has passed).
@@ -103,14 +160,21 @@ class ContentController extends BaseApiController
         if (!$r['ok']) {
             $this->error($r['message'], $r['code'] === 'BAD_REQUEST' ? 400 : 404, $r['code']);
         }
+        [$uid, $cc, $edge] = $this->gate($channel);
+        $rel = $r['mode'] === 'catchup' ? $r['start'] . '-' . $r['end'] . '/master.m3u8' : 'from-' . $r['start'] . '/master.m3u8';
+        $d = $edge->deliver($channel, $rel, $uid, $cc);
+        $live = $edge->deliver($channel, 'live/master.m3u8', $uid, $cc);
+        header('Cache-Control: no-store');
         $this->ok([
             'channel_id' => (int) $channel['id'],
             'channel_name' => $channel['name'],
             'mode' => $r['mode'],
             'start' => $r['start'],
             'end' => $r['end'],
-            'url' => $r['url'],
-            'live_url' => $channel['stream_url'],
+            'url' => $d['url'] ?? $r['url'],
+            'fallback_urls' => $d['fallback_urls'] ?? [],
+            'expires_in' => $d['expires_in'] ?? null,
+            'live_url' => $live['url'] ?? $channel['stream_url'],
         ]);
     }
 

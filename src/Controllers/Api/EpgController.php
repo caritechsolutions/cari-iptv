@@ -33,7 +33,8 @@ class EpgController extends BaseApiController
         ]);
 
         try {
-            $programmes = $this->service->getEpg($filters);
+            $programmes = \CariIPTV\Core\Cache::remember('epg:' . md5(json_encode($filters)),
+                (new \CariIPTV\Services\EdgeService())->config()['shared_cache'], fn() => $this->service->getEpg($filters));
         } catch (\Throwable $e) {
             $this->ok([], ['total' => 0, 'message' => 'EPG data not available']);
             return;
@@ -82,7 +83,8 @@ class EpgController extends BaseApiController
         ];
 
         try {
-            $programmes = $this->service->getEpg($filters);
+            $programmes = \CariIPTV\Core\Cache::remember('epg:' . md5(json_encode($filters)),
+                (new \CariIPTV\Services\EdgeService())->config()['shared_cache'], fn() => $this->service->getEpg($filters));
         } catch (\Throwable $e) {
             $this->ok([], ['total' => 0, 'channel_id' => (int)$channelId]);
             return;
