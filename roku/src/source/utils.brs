@@ -192,3 +192,11 @@ function ClockTime(seconds as integer) as string
     end if
     return mins.ToStr() + ":" + ss
 end function
+
+' The earliest moment a step back from live asks for when the guide has no programme:
+' two hours, or all the channel keeps when that is less.
+function ShiftWindowStart(nowS as integer, hours as integer) as integer
+    span = hours * 3600
+    if span > 7200 then span = 7200
+    return nowS - span + 120
+end function

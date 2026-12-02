@@ -281,7 +281,9 @@ sub onRestartRequest(event as object)
     if item = invalid or m.screen <> "player" or m.playPending = true then return
     m.playPending = true
     m.zapDelta = 0
-    RunApi({ op: "timeshift", tag: "playback", id: item.id, start: item.start, finish: 0, title: item.title }, "onPlayback")
+    behind = 0
+    if item.behind <> invalid then behind = item.behind
+    RunApi({ op: "timeshift", tag: "playback", id: item.id, start: item.start, finish: 0, title: item.title, behind: behind }, "onPlayback")
 end sub
 
 sub onListChanged()

@@ -2305,8 +2305,17 @@ const CariApp = (function() {
         setTimeout(() => n.remove(), 4500);
     }
 
+    /** The "Live" badges say "Replay" while replayed TV is playing. */
+    function setLiveBadges(replay) {
+        document.querySelectorAll('#fsOverlay .live-badge, #liveInfoPanel .live-badge').forEach(el => {
+            el.classList.toggle('replay-badge', !!replay);
+            el.innerHTML = replay ? '<i class="lucide-rotate-ccw"></i> Replay' : 'Live';
+        });
+    }
+
     function clearReplay() {
         liveReplay = null;
+        setLiveBadges(false);
         document.removeEventListener('keydown', replayKeys, true);
         const bar = document.getElementById('liveReplayBar');
         if (bar) bar.remove();
@@ -2350,6 +2359,7 @@ const CariApp = (function() {
         clearReplay();
         hideShiftBar();
         liveReplay = { channel: channel, title: programme.title, mode: info.mode };
+        setLiveBadges(true);
         const progEl = document.getElementById('liveChannelProgram');
         const titleEl = document.getElementById('liveChannelTitle');
         const timeEl = document.getElementById('liveInfoTime');

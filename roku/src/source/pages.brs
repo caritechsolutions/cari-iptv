@@ -364,6 +364,8 @@ function LoadTimeshift(req as object, cfg as object) as object
     if title = "" then title = Str2(r.data.channel_name)
     data = { url: Str2(r.data.url), title: title, live: false, type: "timeshift", id: Int2(req.id), number: 0, logo: "", now: "", nxt: "", nowStart: 0, nowEnd: 0,
              startAt: 0, nextEpisodeId: 0, nextTitle: "", seriesId: 0, introStart: -1, introEnd: -1, creditsStart: -1, subtitles: [], categoryId: 0, shift: 0 }
+    ' a step back from live TV begins a little behind live, not at the start of the recording
+    if Int2(req.behind) > 0 then data.startAt = BehindLivePosition(CreateObject("roDateTime").AsSeconds(), Int2(req.start), Int2(req.behind))
     return { ok: true, status: 200, code: "", message: "", data: data }
 end function
 

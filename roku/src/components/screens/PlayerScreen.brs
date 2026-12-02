@@ -84,6 +84,7 @@ sub init()
     m.adSettings = invalid   ' when banners and tickers appear (fetched once)
     m.subsOn = false
     m.restart = invalid     ' the programme Rewind would start again on live TV
+    m.shift = invalid
 
     m.url = ""
     m.live = false
@@ -212,13 +213,19 @@ sub startContent(c as object, startAt as integer)
         if c.nxt <> invalid and c.nxt <> "" then nextText = "Next:  " + c.nxt
         ' a channel that keeps its past: the programme on now can be started again
         m.restart = invalid
-        if c.shift <> invalid and c.shift > 0 and c.nowStart <> invalid and c.nowStart > 0 then
-            nowS = CreateObject("roDateTime").AsSeconds()
-            if c.nowStart < nowS and c.nowStart >= nowS - c.shift * 3600 + 120 then
-                m.restart = { id: c.id, start: c.nowStart, title: c.now }
-                if nextText <> "" then nextText = nextText + "          "
-                nextText = nextText + "Rewind: restart this programme"
+        m.shift = invalid       ' set on channels that keep their past: Left steps back from live
+        if c.shift <> invalid and c.shift > 0 then
+            m.shift = { id: c.id, hours: c.shift, title: c.title }
+            hint = "Left: back 10 seconds"
+            if c.nowStart <> invalid and c.nowStart > 0 then
+                nowS = CreateObject("roDateTime").AsSeconds()
+                if c.nowStart < nowS and c.nowStart >= nowS - c.shift * 3600 + 120 then
+                    m.restart = { id: c.id, start: c.nowStart, title: c.now }
+                    hint = hint + "     Rewind: restart this programme"
+                end if
             end if
+            if nextText <> "" then nextText = nextText + "          "
+            nextText = nextText + hint
         end if
         m.top.findNode("nxt").text = nextText
         m.nowStart = 0
@@ -906,6 +913,17 @@ function onKeyEvent(key as string, press as boolean) as boolean
             m.top.findNode("now").text = "Starting " + m.restart.title + " from the beginning..."
             showBanner()
             m.top.restartRequest = m.restart
+        else if (key = "left" or key = "rewind" or key = "replay") and m.shift <> invalid then
+            ' a step back from live TV: the recording, a few seconds behind live
+            nowS = CreateObject("roDateTime").AsSeconds()
+            req = { id: m.shift.id, start: ShiftWindowStart(nowS, m.shift.hours), title: m.shift.title, behind: 10 }
+            if m.restart <> invalid and m.restart.start >= nowS - m.shift.hours * 3600 + 120 then
+                req.start = m.restart.start
+                req.title = m.restart.title
+            end if
+            m.top.findNode("now").text = "Going back 10 seconds..."
+            showBanner()
+            m.top.restartRequest = req
         else if key = "OK" or key = "options" then
             if m.banner.visible then
                 hideBanner()

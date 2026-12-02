@@ -244,6 +244,12 @@ sub main()
     st2 = SubtitleTracks(ParseJson("[{""language_code"":""en"",""language_name"":""English"",""file_path"":""/uploads/subs/1.vtt""},{""language_code"":""es"",""language_name"":"""",""file_path"":""https://x/2.vtt""},{""language_code"":""fr"",""file_path"":""""}]"), base)
     check("subtitle tracks", st2.Count() = 2 and st2[0].TrackName = "https://tv.example/uploads/subs/1.vtt" and st2[0].Description = "English" and st2[1].Description = "ES")
 
+    ' ---- stepping back from live TV
+    t0 = IsoToSeconds("2026-12-01T12:00:00Z")
+    check("behind live: position in a recording begun 10 minutes ago", BehindLivePosition(t0, t0 - 600, 10) = 578)
+    check("behind live: never before the recording starts", BehindLivePosition(t0, t0 - 15, 10) = 1)
+    check("step-back window: two hours at most, less on short channels", ShiftWindowStart(t0, 24) = t0 - 7200 + 120 and ShiftWindowStart(t0, 1) = t0 - 3600 + 120)
+
     print ""
     print m.pass.ToStr() + " passed, " + m.fail.ToStr() + " failed"
 end sub

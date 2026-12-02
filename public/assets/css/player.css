@@ -5451,3 +5451,12 @@ img { max-width: 100%; display: block; }
 .live-player-container:fullscreen #liveShiftBar {
     left: auto;
 }
+
+/* Replayed TV: the Live badge becomes a Replay badge (no red, no pulse) */
+.live-badge.replay-badge {
+    background: rgba(99, 102, 241, 0.2);
+    color: #c7d2fe;
+}
+.live-badge.replay-badge::before {
+    display: none;
+}

@@ -866,3 +866,15 @@ function SubtitleTracks(list as dynamic, base as string) as object
     end for
     return out
 end function
+
+
+' ---------- stepping back from live TV ----------
+
+' Where a recording asked for "from `start`" should begin so the viewer is `behind` seconds
+' behind what live TV was showing. Live TV itself trails real time by a few chunks.
+function BehindLivePosition(nowS as integer, start as integer, behind as integer) as integer
+    liveDelay = 12
+    at = nowS - start - liveDelay - behind
+    if at < 1 then at = 1
+    return at
+end function
