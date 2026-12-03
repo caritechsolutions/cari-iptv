@@ -156,13 +156,6 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
             children: [
               Expanded(child: Text(widget.channelName, key: const Key('live-channel-name'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18))),
               if (replaying) const _ReplayBadge() else const _LiveBadge(),
-              if (replaying && widget.onGoLive != null)
-                TextButton.icon(
-                  key: const Key('live-go-live'),
-                  onPressed: widget.onGoLive,
-                  icon: const Icon(Icons.sensors_rounded, size: 18),
-                  label: const Text('Go live'),
-                ),
               if (widget.onSwitchChannel != null && channels.isNotEmpty)
                 TextButton.icon(
                   key: const Key('live-channels-button'),
@@ -182,7 +175,22 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Label(replaying ? 'Replaying' : 'Now Playing'),
+                // "Go live" sits on this line: the line above has no room for it on a phone
+                if (replaying && widget.onGoLive != null)
+                  Row(
+                    children: [
+                      const Expanded(child: _Label('Replaying')),
+                      FilledButton.tonalIcon(
+                        key: const Key('live-go-live'),
+                        onPressed: widget.onGoLive,
+                        style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 12)),
+                        icon: const Icon(Icons.sensors_rounded, size: 16),
+                        label: const Text('Go live'),
+                      ),
+                    ],
+                  )
+                else
+                  _Label(replaying ? 'Replaying' : 'Now Playing'),
                 Text(airing?.title ?? (replaying ? (widget.replayTitle ?? 'Replay') : 'Live'), key: const Key('live-now-title'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
                 if (airing != null) ...[
                   Text('${timeFmt.format(airing.start!.toLocal())} - ${timeFmt.format(airing.end!.toLocal())}', key: const Key('live-now-time'), style: const TextStyle(color: Colors.white60, fontSize: 13)),
