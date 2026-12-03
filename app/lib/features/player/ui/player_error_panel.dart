@@ -40,13 +40,16 @@ class _PlayerErrorPanelState extends State<PlayerErrorPanel> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(e.kind == PlaybackErrorKind.unsupportedFormat ? Icons.videocam_off_outlined : Icons.error_outline_rounded, color: theme.colorScheme.error),
+              Icon(switch (e.kind) { PlaybackErrorKind.unsupportedFormat => Icons.videocam_off_outlined, PlaybackErrorKind.refused => Icons.block_rounded, _ => Icons.error_outline_rounded }, color: theme.colorScheme.error),
               const SizedBox(width: 10),
               Expanded(child: Text(e.headline(live: widget.live), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(e.message, style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.35)),
+          // a refusal is one sentence, already shown as the headline
+          if (e.kind != PlaybackErrorKind.refused) ...[
+            const SizedBox(height: 8),
+            Text(e.message, style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.35)),
+          ],
           const SizedBox(height: 16),
           Wrap(
             spacing: 12,

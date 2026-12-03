@@ -35,6 +35,20 @@ void main() {
     expect(backs, 1);
   });
 
+  testWidgets('a refusal from the server shows its own sentence once, with no Retry', (tester) async {
+    final error = PlaybackError.refused('This is not available in your country.', code: 'GEO_BLOCKED');
+    await tester.pumpWidget(_wrap(PlayerErrorPanel(error: error, live: true, title: 'ABC', onBack: () {}, onRetry: error.retryable ? () {} : null)));
+
+    expect(find.text('This is not available in your country.'), findsOneWidget);
+    expect(find.text('This channel cannot be played right now'), findsNothing);
+    expect(find.textContaining('Check your connection'), findsNothing, reason: 'nothing is wrong with the connection');
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Back'), findsOneWidget);
+    await tester.tap(find.text('Details'));
+    await tester.pump();
+    expect(find.textContaining('GEO_BLOCKED'), findsOneWidget);
+  });
+
   testWidgets('network error keeps Retry and a generic headline', (tester) async {
     final error = classifyPlaybackError('java.net.SocketTimeoutException: timeout', 'https://vod1.example.com/x.m3u8');
     var retries = 0;

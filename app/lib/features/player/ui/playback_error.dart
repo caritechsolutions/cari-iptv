@@ -15,10 +15,19 @@ enum PlaybackErrorKind {
   forbidden,
   network,
   unknown,
+
+  /// The server will not let this viewer watch (country, package, too many
+  /// requests). Its own sentence is shown as it is; nothing is wrong with the
+  /// stream or the connection.
+  refused,
 }
 
 class PlaybackError {
   const PlaybackError({required this.kind, required this.message, required this.technical, this.codec, this.mime, this.formatSupported});
+
+  /// The server's refusal: [reason] is its sentence for the viewer, [code] its
+  /// error code (kept for "Details").
+  factory PlaybackError.refused(String reason, {String code = ''}) => PlaybackError(kind: PlaybackErrorKind.refused, message: reason, technical: code.isEmpty ? reason : '$code: $reason');
 
   final PlaybackErrorKind kind;
 
@@ -39,13 +48,14 @@ class PlaybackError {
 
   /// Whether a Retry button makes sense.
   bool get retryable => switch (kind) {
-        PlaybackErrorKind.unsupportedFormat || PlaybackErrorKind.cleartextBlocked || PlaybackErrorKind.certificate || PlaybackErrorKind.forbidden => false,
+        PlaybackErrorKind.unsupportedFormat || PlaybackErrorKind.cleartextBlocked || PlaybackErrorKind.certificate || PlaybackErrorKind.forbidden || PlaybackErrorKind.refused => false,
         _ => true,
       };
 
   String headline({required bool live}) => switch (kind) {
         PlaybackErrorKind.unsupportedFormat => 'This title is in a format this device cannot play',
         PlaybackErrorKind.cleartextBlocked => 'This stream is not allowed on this device',
+        PlaybackErrorKind.refused => message,
         _ => live ? 'This channel cannot be played right now' : 'This video cannot be played right now',
       };
 

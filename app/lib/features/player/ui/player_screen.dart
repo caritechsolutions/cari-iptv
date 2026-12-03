@@ -213,7 +213,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
       if (p.url.isNotEmpty) _req = _req.copyWith(streamUrl: p.url, fallbackUrls: p.fallbacks);
     } on ApiException catch (e) {
       if (e.code == 'GEO_BLOCKED' || e.code == 'NOT_ENTITLED' || e.code == 'RATE_LIMITED') {
-        if (mounted) _reportError(e.message);
+        // the server's own sentence, as the web and Roku show it
+        // (not a playback fault, so nothing is reported to the quality log)
+        if (mounted) {
+          setState(() => _error = PlaybackError.refused(e.message, code: e.code));
+          unawaited(_fs.exit());
+        }
         return false;
       }
     } catch (_) {
