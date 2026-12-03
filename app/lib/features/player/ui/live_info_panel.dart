@@ -183,7 +183,8 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
                       FilledButton.tonalIcon(
                         key: const Key('live-go-live'),
                         onPressed: widget.onGoLive,
-                        style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 12)),
+                        // the app theme makes filled buttons full width; this one is only as wide as its label
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 34), visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 12)),
                         icon: const Icon(Icons.sensors_rounded, size: 16),
                         label: const Text('Go live'),
                       ),
