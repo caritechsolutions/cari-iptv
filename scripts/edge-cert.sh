@@ -67,7 +67,15 @@ export CF_Token="$CF_TOKEN"
 # a token limited to one zone cannot list zones: acme.sh is then told the zone and account
 [ -n "$CF_ZONE" ] && export CF_Zone_ID="$CF_ZONE"
 [ -n "$CF_ACCOUNT" ] && export CF_Account_ID="$CF_ACCOUNT"
-"$ACME" --issue --server "$SERVER" --dns dns_cf -d "*.$DOMAIN" -d "$DOMAIN" --keylength ec-256 || {
+# A certificate already here from the other service (a test one when the real one is
+# wanted, or the reverse) is not "still good": it is replaced.
+FORCE=""
+CONF="/root/.acme.sh/*.${DOMAIN}_ecc/*.${DOMAIN}.conf"
+if [ -f "$CONF" ]; then
+    if grep -q "^Le_API=.*staging" "$CONF"; then HAVE=1; else HAVE=0; fi
+    [ "$HAVE" != "$STAGING" ] && FORCE="--force"
+fi
+"$ACME" --issue $FORCE --server "$SERVER" --dns dns_cf -d "*.$DOMAIN" -d "$DOMAIN" --keylength ec-256 || {
     rc=$?
     # 2 = the certificate is still good and was not renewed: carry on and install it
     [ "$rc" = "2" ] || die "the certificate was not issued (see the lines above)"
@@ -81,5 +89,11 @@ echo "== Done"
 echo "  certificate  $DIR/fullchain.pem  (covers *.$DOMAIN and $DOMAIN)"
 echo "  renewal      automatic (acme.sh cron job as root)"
 echo "  edges        collect it at their next report: the Edges page shows 'Certificate: installed'"
-[ "$STAGING" = "1" ] && echo "  NOTE: this is a TEST certificate (browsers will not trust it). Run again without --staging."
+ISSUER=$(openssl x509 -in "$DIR/fullchain.pem" -noout -issuer 2>/dev/null || true)
+echo "  issued by    ${ISSUER#issuer=}"
+if [ "$STAGING" = "1" ]; then
+    echo "  NOTE: this is a TEST certificate (browsers will not trust it). Run again without --staging."
+elif printf '%s' "$ISSUER" | grep -qi "staging"; then
+    die "the certificate in place is still the TEST one; the real one was not issued (see the lines above)"
+fi
 exit 0
