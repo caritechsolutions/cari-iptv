@@ -24,14 +24,29 @@ import '../../live/ui/programme_sheet.dart';
 /// placeholder blocks) and refresh by themselves when a block ends. Every
 /// block opens the guide's details sheet, so time-shift plugs in here too.
 /// A "Channels" button switches channels without leaving the player.
+///
+/// The panel stays while a programme is replayed ([replayStart] set): the
+/// badge reads Replay, "Replaying" names the programme, its block is the one
+/// marked in the schedule, and "Go live" returns to live TV. On a channel
+/// with timeshift the schedule reaches back as far as it can be replayed.
 class LiveInfoPanel extends ConsumerStatefulWidget {
-  const LiveInfoPanel({super.key, required this.channelId, required this.channelName, this.onSwitchChannel});
+  const LiveInfoPanel({super.key, required this.channelId, required this.channelName, this.onSwitchChannel, this.replayStart, this.replayTitle, this.onReplay, this.onGoLive});
 
   final int channelId;
   final String channelName;
 
   /// Replaces the stream in the same player; the panel follows [channelId].
   final void Function(Channel channel)? onSwitchChannel;
+
+  /// Start (UTC) and title of the programme being replayed; null on live TV.
+  final DateTime? replayStart;
+  final String? replayTitle;
+
+  /// Plays a block of the schedule from its start in the same player.
+  final void Function(Channel channel, EpgProgramme programme)? onReplay;
+
+  /// Back to live TV from a replay.
+  final VoidCallback? onGoLive;
 
   @override
   ConsumerState<LiveInfoPanel> createState() => _LiveInfoPanelState();
@@ -44,7 +59,7 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
   Timer? _progressTimer;
   Timer? _boundaryTimer;
   final _schedule = ScrollController();
-  int? _scrolledForChannel;
+  String? _scrolledFor;
 
   @override
   void initState() {
@@ -56,7 +71,7 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
   @override
   void didUpdateWidget(LiveInfoPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.channelId != widget.channelId) _refresh();
+    if (oldWidget.channelId != widget.channelId || oldWidget.replayStart != widget.replayStart) _refresh();
   }
 
   @override
@@ -86,14 +101,19 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
 
   DateTime? _boundaryAt;
 
-  /// Put the airing block at the top of the schedule list on open and after
-  /// a channel switch.
+  bool _isReplayed(EpgProgramme p) => widget.replayStart != null && p.start != null && p.start!.isAtSameMomentAs(widget.replayStart!);
+
+  /// Put the airing block (or the one being replayed) at the top of the
+  /// schedule list on open, after a channel switch, and when a replay starts
+  /// or ends.
   void _autoScroll(List<EpgProgramme> blocks, {required bool ready}) {
     // Wait for the guide data: the first frames show placeholder blocks whose
     // airing index differs from the real schedule's.
-    if (!ready || _scrolledForChannel == widget.channelId) return;
-    _scrolledForChannel = widget.channelId;
-    final index = blocks.indexWhere((p) => p.isAiringAt(_now));
+    final want = '${widget.channelId}/${widget.replayStart?.millisecondsSinceEpoch ?? 'live'}';
+    if (!ready || _scrolledFor == want) return;
+    _scrolledFor = want;
+    var index = widget.replayStart == null ? -1 : blocks.indexWhere(_isReplayed);
+    if (index < 0) index = blocks.indexWhere((p) => p.isAiringAt(_now));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_schedule.hasClients) return;
       final target = (index < 0 ? 0.0 : index * rowExtent).clamp(0.0, _schedule.position.maxScrollExtent);
@@ -109,19 +129,23 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
     final guide = guideAsync.value ?? const <EpgChannelSchedule>[];
     final ready = !channelsAsync.isLoading && !guideAsync.isLoading;
     final channel = channels.where((c) => c.id == widget.channelId).firstOrNull;
-    final programmes = buildGuideMap(channels, guide, _now);
+    final programmes = buildGuideMap(channels, guide, _now, backHours: guideBackHours(channels));
     // Before the channel list arrives, the current channel still gets blocks.
     final mine = programmes[widget.channelId] ?? (channel == null ? placeholderSchedule(Channel.fromJson({'id': widget.channelId, 'name': widget.channelName}), _now) : const <EpgProgramme>[]);
     final nn = nowAndNext(mine, _now);
     _armBoundary(nn.now, nn.next);
-    final window = GuideWindow.around(_now);
+    // This channel's schedule reaches back as far as it can be replayed.
+    final window = GuideWindow.around(_now, backHours: guideBackHours([if (channel != null) channel]));
     final blocks = mine.where(window.contains).toList();
     _autoScroll(blocks, ready: ready);
     final timeFmt = DateFormat.Hm();
     final theme = Theme.of(context);
-    final airing = nn.now;
+    final replaying = widget.replayStart != null;
+    final replayed = replaying ? mine.where(_isReplayed).firstOrNull : null;
+    // What the top of the panel describes: the replayed programme, or what is on air.
+    final airing = replaying ? replayed : nn.now;
 
-    void openBlock(EpgProgramme p) => showProgrammeSheet(context, ref, p, channel, showWatch: false);
+    void openBlock(EpgProgramme p) => showProgrammeSheet(context, ref, p, channel, showWatch: false, onReplay: widget.onReplay, onWatchLive: replaying ? widget.onGoLive : null);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -131,7 +155,14 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
           child: Row(
             children: [
               Expanded(child: Text(widget.channelName, key: const Key('live-channel-name'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18))),
-              const _LiveBadge(),
+              if (replaying) const _ReplayBadge() else const _LiveBadge(),
+              if (replaying && widget.onGoLive != null)
+                TextButton.icon(
+                  key: const Key('live-go-live'),
+                  onPressed: widget.onGoLive,
+                  icon: const Icon(Icons.sensors_rounded, size: 18),
+                  label: const Text('Go live'),
+                ),
               if (widget.onSwitchChannel != null && channels.isNotEmpty)
                 TextButton.icon(
                   key: const Key('live-channels-button'),
@@ -151,14 +182,16 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const _Label('Now Playing'),
-                Text(airing?.title ?? 'Live', key: const Key('live-now-title'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+                _Label(replaying ? 'Replaying' : 'Now Playing'),
+                Text(airing?.title ?? (replaying ? (widget.replayTitle ?? 'Replay') : 'Live'), key: const Key('live-now-title'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
                 if (airing != null) ...[
                   Text('${timeFmt.format(airing.start!.toLocal())} - ${timeFmt.format(airing.end!.toLocal())}', key: const Key('live-now-time'), style: const TextStyle(color: Colors.white60, fontSize: 13)),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: ClipRRect(borderRadius: BorderRadius.circular(2), child: LinearProgressIndicator(key: const Key('live-now-progress'), value: airing.progressAt(_now), minHeight: 3, backgroundColor: Colors.white12)),
-                  ),
+                  // the bar follows the clock, so it belongs to live TV only
+                  if (!replaying)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: ClipRRect(borderRadius: BorderRadius.circular(2), child: LinearProgressIndicator(key: const Key('live-now-progress'), value: airing.progressAt(_now), minHeight: 3, backgroundColor: Colors.white12)),
+                    ),
                   if (airing.description != null && airing.description!.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
@@ -169,8 +202,8 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
             ),
           ),
         ),
-        // Up Next
-        if (nn.next != null)
+        // Up Next (live TV only: after a replay the viewer chooses)
+        if (!replaying && nn.next != null)
           InkWell(
             key: const Key('live-up-next'),
             onTap: () => openBlock(nn.next!),
@@ -201,7 +234,16 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
                   controller: _schedule,
                   itemExtent: rowExtent,
                   itemCount: blocks.length,
-                  itemBuilder: (context, i) => _ScheduleRow(programme: blocks[i], now: _now, timeFmt: timeFmt, theme: theme, onTap: () => openBlock(blocks[i])),
+                  itemBuilder: (context, i) => _ScheduleRow(
+                    programme: blocks[i],
+                    now: _now,
+                    timeFmt: timeFmt,
+                    theme: theme,
+                    replaying: replaying,
+                    replayed: _isReplayed(blocks[i]),
+                    canReplay: canReplay(blocks[i], channel, _now),
+                    onTap: () => openBlock(blocks[i]),
+                  ),
                 ),
         ),
       ],
@@ -252,23 +294,47 @@ class _LiveBadge extends StatelessWidget {
       );
 }
 
+class _ReplayBadge extends StatelessWidget {
+  const _ReplayBadge();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        key: const Key('live-replay-badge'),
+        margin: const EdgeInsets.only(left: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: Colors.amber.shade800, borderRadius: BorderRadius.circular(4)),
+        child: const Text('REPLAY', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+      );
+}
+
 /// One block of the schedule list: time column, title, description line;
-/// past dimmed, airing highlighted with a progress bar, future normal.
+/// past dimmed, airing highlighted with a progress bar, future normal. While
+/// a programme is replayed its block is the highlighted one. A past block
+/// that can still be played from its start is not dimmed and carries a
+/// replay mark.
 class _ScheduleRow extends StatelessWidget {
-  const _ScheduleRow({required this.programme, required this.now, required this.timeFmt, required this.theme, required this.onTap});
+  const _ScheduleRow({required this.programme, required this.now, required this.timeFmt, required this.theme, required this.onTap, this.replaying = false, this.replayed = false, this.canReplay = false});
   final EpgProgramme programme;
   final DateTime now;
   final DateFormat timeFmt;
   final ThemeData theme;
   final VoidCallback onTap;
 
+  /// A replay is playing on this channel / this is the block being replayed /
+  /// this block can be played from its start.
+  final bool replaying;
+  final bool replayed;
+  final bool canReplay;
+
   @override
   Widget build(BuildContext context) {
     final p = programme;
-    final airing = p.isAiringAt(now);
+    final onAir = p.isAiringAt(now);
+    // the highlighted block is what the player is showing
+    final airing = replaying ? replayed : onAir;
     final past = p.isPastAt(now);
     return Opacity(
-      opacity: past ? 0.5 : 1,
+      opacity: past && !canReplay && !replayed ? 0.5 : 1,
       child: Material(
         color: airing ? theme.colorScheme.primary.withValues(alpha: 0.12) : Colors.transparent,
         child: InkWell(
@@ -291,11 +357,16 @@ class _ScheduleRow extends StatelessWidget {
                     children: [
                       Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: airing ? FontWeight.w700 : FontWeight.w500, color: p.isPlaceholder ? Colors.white70 : Colors.white)),
                       if (p.description != null && p.description!.isNotEmpty) Text(p.description!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white54)),
-                      if (airing) Padding(padding: const EdgeInsets.only(top: 4), child: ClipRRect(borderRadius: BorderRadius.circular(2), child: LinearProgressIndicator(value: p.progressAt(now), minHeight: 2, backgroundColor: Colors.white12))),
+                      if (onAir) Padding(padding: const EdgeInsets.only(top: 4), child: ClipRRect(borderRadius: BorderRadius.circular(2), child: LinearProgressIndicator(value: p.progressAt(now), minHeight: 2, backgroundColor: Colors.white12))),
                     ],
                   ),
                 ),
-                if (airing) const Padding(padding: EdgeInsets.only(left: 8), child: Icon(Icons.sensors_rounded, color: Colors.redAccent, size: 16)),
+                if (replayed)
+                  Padding(padding: const EdgeInsets.only(left: 8), child: Icon(Icons.play_circle_fill_rounded, key: Key('live-replayed-${p.key}'), color: Colors.amber, size: 18))
+                else if (onAir)
+                  const Padding(padding: EdgeInsets.only(left: 8), child: Icon(Icons.sensors_rounded, color: Colors.redAccent, size: 16))
+                else if (canReplay)
+                  const Padding(padding: EdgeInsets.only(left: 8), child: Icon(Icons.replay_rounded, color: Colors.white38, size: 16)),
               ],
             ),
           ),

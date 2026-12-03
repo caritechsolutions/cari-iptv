@@ -9,7 +9,9 @@
 ///   so every channel has continuous coverage (the web only fills channels
 ///   without data);
 /// - the grid window starts two hours ago, floored to :00/:30 local, and
-///   spans [windowHours]; time columns are 30 minutes at [pxPerMinute];
+///   spans [windowHours]; time columns are 30 minutes at [pxPerMinute]. When
+///   channels keep recordings (timeshift) the window reaches back as far as
+///   they can be replayed, up to a day ([guideBackHours]), like the web;
 /// - now/next come from the same programme list, placeholders included.
 ///
 /// Every programme, real or placeholder, carries exact start and end times so
@@ -23,12 +25,28 @@ const int windowHours = 8;
 const int slotMinutes = 30;
 const double pxPerMinute = 7;
 
+/// How far back the guide reaches without timeshift, and the most it ever does.
+const int defaultBackHours = 2;
+const int maxBackHours = 24;
+
+/// How far back the guide should reach: two hours, or as far as a channel can
+/// be replayed (up to a day). Same rule as the web player's epgBackHoursFor.
+int guideBackHours(Iterable<Channel> channels) {
+  var h = defaultBackHours;
+  for (final c in channels) {
+    if (c.timeshiftHours > h) h = c.timeshiftHours;
+  }
+  return h > maxBackHours ? maxBackHours : h;
+}
+
 /// Coverage range of placeholder blocks: three hours ago (local, on the
-/// hour) to 24 hours ahead, as the web's 27 hourly blocks.
-({DateTime from, DateTime to}) placeholderRange(DateTime now) {
+/// hour) to 24 hours ahead, as the web's 27 hourly blocks. With a longer
+/// [backHours] it starts an hour before the guide window does.
+({DateTime from, DateTime to}) placeholderRange(DateTime now, {int backHours = defaultBackHours}) {
   final local = now.toLocal();
-  final from = DateTime(local.year, local.month, local.day, local.hour - 3);
-  return (from: from, to: from.add(const Duration(hours: 27)));
+  final back = backHours + 1 < 3 ? 3 : backHours + 1;
+  final from = DateTime(local.year, local.month, local.day, local.hour - back);
+  return (from: from, to: from.add(Duration(hours: back + 24)));
 }
 
 EpgProgramme _placeholder(Channel channel, DateTime start, DateTime end) => EpgProgramme(
@@ -60,8 +78,8 @@ List<EpgProgramme> placeholderBlocks(Channel channel, DateTime from, DateTime to
 
 /// 27 one-hour blocks from three hours ago (local time, on the hour), for a
 /// channel with no guide data at all.
-List<EpgProgramme> placeholderSchedule(Channel channel, DateTime now) {
-  final range = placeholderRange(now);
+List<EpgProgramme> placeholderSchedule(Channel channel, DateTime now, {int backHours = defaultBackHours}) {
+  final range = placeholderRange(now, backHours: backHours);
   return placeholderBlocks(channel, range.from, range.to);
 }
 
@@ -69,8 +87,8 @@ List<EpgProgramme> placeholderSchedule(Channel channel, DateTime now) {
 /// across [placeholderRange], so the channel has continuous coverage: before
 /// the first programme, between programmes, and after the last one.
 /// Overlapping real programmes are kept as they are.
-List<EpgProgramme> fillGaps(Channel channel, List<EpgProgramme> real, DateTime now) {
-  final range = placeholderRange(now);
+List<EpgProgramme> fillGaps(Channel channel, List<EpgProgramme> real, DateTime now, {int backHours = defaultBackHours}) {
+  final range = placeholderRange(now, backHours: backHours);
   final out = <EpgProgramme>[];
   var cursor = range.from;
   for (final p in real) {
@@ -87,10 +105,10 @@ List<EpgProgramme> fillGaps(Channel channel, List<EpgProgramme> real, DateTime n
 /// Programmes per channel id, sorted by start: real guide rows (with times)
 /// with every gap filled by placeholder blocks, or a full placeholder
 /// schedule for channels without any data.
-Map<int, List<EpgProgramme>> buildGuideMap(List<Channel> channels, List<EpgChannelSchedule> guide, DateTime now) {
+Map<int, List<EpgProgramme>> buildGuideMap(List<Channel> channels, List<EpgChannelSchedule> guide, DateTime now, {int backHours = defaultBackHours}) {
   final byChannel = {for (final s in guide) s.channelId: s.programmes.where((p) => p.hasTimes).toList()..sort((a, b) => a.start!.compareTo(b.start!))};
   return {
-    for (final ch in channels) ch.id: fillGaps(ch, byChannel[ch.id] ?? const [], now),
+    for (final ch in channels) ch.id: fillGaps(ch, byChannel[ch.id] ?? const [], now, backHours: backHours),
   };
 }
 
@@ -109,11 +127,13 @@ Map<int, List<EpgProgramme>> buildGuideMap(List<Channel> channels, List<EpgChann
 class GuideWindow {
   GuideWindow._(this.start, this.end);
 
-  /// Two hours before [now], floored to :00 / :30 local, spanning [windowHours].
-  factory GuideWindow.around(DateTime now, {int hours = windowHours}) {
+  /// [backHours] before [now] (two by default), floored to :00 / :30 local.
+  /// It spans [hours] with the default reach; a longer reach back adds to the
+  /// length, so the part ahead of now stays the same.
+  factory GuideWindow.around(DateTime now, {int hours = windowHours, int backHours = defaultBackHours}) {
     final local = now.toLocal();
-    final base = DateTime(local.year, local.month, local.day, local.hour, local.minute < 30 ? 0 : 30).subtract(const Duration(hours: 2));
-    return GuideWindow._(base, base.add(Duration(hours: hours)));
+    final base = DateTime(local.year, local.month, local.day, local.hour, local.minute < 30 ? 0 : 30).subtract(Duration(hours: backHours));
+    return GuideWindow._(base, base.add(Duration(hours: hours - defaultBackHours + backHours)));
   }
 
   /// Local times.

@@ -12,6 +12,7 @@ import '../../../models/recommendation.dart';
 import '../../../models/watch.dart';
 import '../../auth/state/auth_notifier.dart';
 import '../../billing/billing_provider.dart';
+import '../../live/epg/guide_model.dart';
 import '../../navigation/state/navigation_provider.dart';
 import '../../repositories.dart';
 
@@ -62,10 +63,17 @@ final channelsProvider = FutureProvider<List<Channel>>((ref) async {
   return (await ref.watch(contentRepositoryProvider).channels()).items;
 });
 
-/// Guide for the current window (−3 h … +24 h), grouped per channel.
+/// Guide for the current window (−3 h … +24 h), grouped per channel. When
+/// channels can be replayed it reaches back as far as they can (up to a day).
 final epgGuideProvider = FutureProvider<List<EpgChannelSchedule>>((ref) async {
   if (ref.watch(currentUserProvider) == null) return const [];
-  return ref.watch(epgRepositoryProvider).guide();
+  var back = defaultBackHours;
+  try {
+    back = guideBackHours(await ref.watch(channelsProvider.future));
+  } catch (_) {
+    // without the channel list the guide keeps its usual reach
+  }
+  return ref.watch(epgRepositoryProvider).guide(pastHours: back > defaultBackHours ? back + 1 : null);
 });
 
 // --- Manifest polling ----------------------------------------------------------

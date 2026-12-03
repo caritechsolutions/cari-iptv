@@ -13,8 +13,11 @@ import '../../../core/widgets/cards.dart';
 import '../../../models/channel.dart';
 import '../../../models/ad.dart';
 import '../../../models/content_extras.dart';
+import '../../../models/epg.dart';
 import '../../analytics/data/analytics_repository.dart';
+import '../../layout/state/layout_providers.dart';
 import '../../library/data/user_content_repository.dart';
+import '../../live/ui/programme_sheet.dart';
 import '../../repositories.dart';
 import '../hls/hls_master.dart';
 import '../hls/hls_master_source.dart';
@@ -629,6 +632,46 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
     await _initController(_startUrl());
   }
 
+  /// Plays a programme of the channel's schedule from its start in the same
+  /// player (the schedule stays under the video). The server names the
+  /// address; when it has none the viewer is told and playback carries on.
+  Future<void> _replayProgramme(Channel ch, EpgProgramme p) async {
+    if (p.start == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    ({String url, String mode, List<String> fallbacks})? t;
+    try {
+      t = await ref.read(epgRepositoryProvider).timeshift(ch.id, start: p.start!, end: p.end);
+    } catch (_) {
+      t = null;
+    }
+    if (!mounted) return;
+    if (t == null || t.url.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('That programme is not available to replay.')));
+      return;
+    }
+    _releaseController();
+    _req = replayRequest(ch, p, t);
+    _progress = ProgressReporter(_userContent, _req);
+    _playedBreaks.clear();
+    _activeSubtitle = null;
+    _variant = null;
+    _error = null;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _completedReported = false;
+    setState(() {});
+    _master = await _loadMaster();
+    if (!mounted) return;
+    await _initController(_startUrl(), resumeFrom: _req.resumeFromSeconds);
+  }
+
+  /// From a replay back to the channel's live stream, in the same player.
+  Future<void> _goLive() async {
+    final id = _req.channelId ?? _req.contentId;
+    final ch = (ref.read(channelsProvider).value ?? const <Channel>[]).where((c) => c.id == id).firstOrNull;
+    if (ch != null) await _switchChannel(ch);
+  }
+
   Future<void> _setSubtitle(Subtitle? sub) async {
     _activeSubtitle = sub;
     final c = _controller;
@@ -771,7 +814,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
       return PlayerErrorPanel(error: error, live: _req.isLive, title: _req.title, subtitle: _req.subtitle, onBack: _close, onRetry: error.retryable ? _retry : null);
     }
     if (_req.isLive) {
-      return LiveInfoPanel(channelId: _req.contentId, channelName: _req.title, onSwitchChannel: _switchChannel);
+      return LiveInfoPanel(channelId: _req.contentId, channelName: _req.title, onSwitchChannel: _switchChannel, onReplay: _replayProgramme);
+    }
+    // A replay keeps the channel's schedule under the video, with the way back to live.
+    if (_req.isReplay) {
+      return LiveInfoPanel(
+        channelId: _req.channelId ?? _req.contentId,
+        channelName: _req.subtitle ?? _req.title,
+        replayStart: _req.replayStart,
+        replayTitle: _req.title,
+        onSwitchChannel: _switchChannel,
+        onReplay: _replayProgramme,
+        onGoLive: _goLive,
+      );
     }
     final extras = _extras();
     return Padding(

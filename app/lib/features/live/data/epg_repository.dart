@@ -11,11 +11,13 @@ class EpgRepository {
 
   static String formatDate(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
-  /// Grouped guide for all channels. Without [date]: −3 h … +24 h.
-  Future<List<EpgChannelSchedule>> guide({DateTime? date, int limit = 2000, bool preferCache = false}) async {
+  /// Grouped guide for all channels. Without [date]: −3 h … +24 h, or
+  /// further back with [pastHours] (for replaying what has aired).
+  Future<List<EpgChannelSchedule>> guide({DateTime? date, int limit = 2000, bool preferCache = false, int? pastHours}) async {
     final res = await _api.get('/epg', cacheScope: 'epg', preferCache: preferCache, query: {
       if (date != null) 'date': formatDate(date),
       'limit': limit,
+      if (pastHours != null) 'past_hours': pastHours,
     });
     return res.envelope.dataAsList.map(EpgChannelSchedule.fromJson).toList(growable: false);
   }

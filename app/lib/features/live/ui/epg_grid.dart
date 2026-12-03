@@ -142,6 +142,7 @@ class _EpgGridState extends State<EpgGrid> {
   Widget build(BuildContext context) {
     final window = widget.window;
     final timeFmt = DateFormat.Hm();
+    final dayFmt = DateFormat.E();
     final theme = Theme.of(context);
     final border = BorderSide(color: Colors.white.withValues(alpha: 0.08));
     final rowExtent = _rowExtent(context);
@@ -184,7 +185,8 @@ class _EpgGridState extends State<EpgGrid> {
                                   padding: const EdgeInsets.symmetric(horizontal: 6),
                                   decoration: BoxDecoration(border: Border(left: border)),
                                   alignment: Alignment.centerLeft,
-                                  child: Text(timeFmt.format(slot), style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                                  // midnight carries the day, so a guide reaching into yesterday reads right
+                                  child: Text(slot.hour == 0 && slot.minute == 0 ? '${dayFmt.format(slot)} ${timeFmt.format(slot)}' : timeFmt.format(slot), style: const TextStyle(fontSize: 11, color: Colors.white70)),
                                 ),
                               ),
                           ],

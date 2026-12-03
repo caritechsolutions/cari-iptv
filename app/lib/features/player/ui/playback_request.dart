@@ -21,6 +21,8 @@ class PlaybackRequest {
     this.channelId,
     this.categoryId,
     this.fallbackUrls = const [],
+    this.replayStart,
+    this.replayEnd,
   });
 
   /// movie | episode | channel (matches the watch-progress content_type), or
@@ -46,6 +48,14 @@ class PlaybackRequest {
   /// Other edges serving the same stream, tried in order when [streamUrl] fails.
   final List<String> fallbackUrls;
 
+  /// For timeshift: the times of the programme being replayed (UTC), so the
+  /// player can mark it in the channel's schedule.
+  final DateTime? replayStart;
+  final DateTime? replayEnd;
+
+  /// A channel replayed from a past moment.
+  bool get isReplay => contentType == 'timeshift';
+
   factory PlaybackRequest.channel({required int id, required String title, required String streamUrl, String? logoUrl, int? categoryId}) =>
       PlaybackRequest(contentType: 'channel', contentId: id, title: title, streamUrl: streamUrl, logoUrl: logoUrl, isLive: true, channelId: id, categoryId: categoryId);
 
@@ -67,5 +77,7 @@ class PlaybackRequest {
         channelId: channelId,
         categoryId: categoryId,
         fallbackUrls: fallbackUrls ?? this.fallbackUrls,
+        replayStart: replayStart,
+        replayEnd: replayEnd,
       );
 }

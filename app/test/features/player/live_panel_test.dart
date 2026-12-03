@@ -179,4 +179,61 @@ void main() {
     expect(find.text('Evening News'), findsNothing, reason: 'schedule now shows the new channel');
     expect(repos.analytics.events, contains('channel_switch'));
   });
+
+  testWidgets('a replay plays in the same player, keeps the schedule under the video, and Go live returns', (tester) async {
+    registerFallbackValue(DateTime(2026));
+    // ABC keeps a day of recordings.
+    final shift = [Channel.fromJson({'id': 1, 'name': 'ABC', 'slug': 'abc', 'stream_url': 'https://live.example.com/1/master.m3u8', 'timeshift_hours': 24}), channels[1]];
+    when(() => repos.content.channels(categoryId: any(named: 'categoryId'), limit: any(named: 'limit'), offset: any(named: 'offset'), preferCache: any(named: 'preferCache')))
+        .thenAnswer((_) async => content.Page(items: shift, total: shift.length, offset: 0));
+    int? askedPast;
+    when(() => repos.epg.guide(date: any(named: 'date'), limit: any(named: 'limit'), preferCache: any(named: 'preferCache'), pastHours: any(named: 'pastHours'))).thenAnswer((i) async {
+      askedPast = i.namedArguments[#pastHours] as int?;
+      served = abcSchedule(clock.now());
+      return [EpgChannelSchedule(channelId: 1, channelName: 'ABC', programmes: served)];
+    });
+    const replayUrl = 'https://edge.example.com/t/x/abc/1-2/master.m3u8';
+    when(() => repos.epg.timeshift(any(), start: any(named: 'start'), end: any(named: 'end'))).thenAnswer((_) async => (url: replayUrl, mode: 'catchup', fallbacks: <String>[]));
+    // A phone with a system navigation bar at the bottom.
+    tester.view.padding = const FakeViewPadding(bottom: 48);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+
+    await open(tester);
+    await tester.pump();
+    expect(askedPast, 25, reason: 'the guide is asked for the past the channel can replay');
+
+    // A block that has finished is in the schedule above the airing one and can be played.
+    final list = tester.widget<ListView>(find.byKey(const Key('live-schedule')));
+    expect(list.controller!.offset, greaterThan(0), reason: 'earlier blocks sit above the airing one');
+    list.controller!.jumpTo(list.controller!.offset - 120);
+    await tester.pump();
+    final earlier = served.firstWhere((p) => p.title == 'Earlier 2');
+    await tester.tap(find.byKey(Key('live-block-${earlier.key}')));
+    await tester.pumpAndSettle();
+    final button = find.byKey(const Key('programme-replay'));
+    expect(button, findsOneWidget);
+    expect(tester.getBottomLeft(button).dy, lessThanOrEqualTo(800 - 48), reason: 'the button stays above the system navigation bar');
+
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byType(PlayerScreen), findsOneWidget, reason: 'same player, no new route');
+    expect(video.createdUrls.last, replayUrl);
+    expect(find.byKey(const Key('live-replay-badge')), findsOneWidget);
+    expect(find.text('LIVE'), findsNothing);
+    expect(find.text('REPLAYING'), findsOneWidget);
+    expect(textOf(const Key('live-now-title')), 'Earlier 2');
+    expect(find.byKey(const Key('live-schedule')), findsOneWidget, reason: 'the schedule stays under the video');
+    expect(find.byKey(Key('live-replayed-${earlier.key}')), findsOneWidget, reason: 'the replayed block is the marked one');
+
+    await tester.tap(find.byKey(const Key('live-go-live')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(video.createdUrls.last, 'https://live.example.com/1/master.m3u8');
+    expect(find.text('LIVE'), findsOneWidget);
+    expect(find.byKey(const Key('live-replay-badge')), findsNothing);
+  });
 }

@@ -120,6 +120,34 @@ void main() {
     });
   });
 
+  group('a guide that reaches back to what can be replayed', () {
+    Channel shift(int id, Object? hours) => Channel.fromJson({'id': id, 'name': 'C$id', 'slug': 'c$id', 'stream_url': 'https://h/$id.m3u8', 'timeshift_hours': hours});
+
+    test('two hours without timeshift, the longest timeshift otherwise, never more than a day', () {
+      expect(guideBackHours(const []), 2);
+      expect(guideBackHours([shift(1, 0), shift(2, null)]), 2);
+      expect(guideBackHours([shift(1, 0), shift(2, 6), shift(3, 4)]), 6);
+      expect(guideBackHours([shift(1, 72)]), 24);
+    });
+
+    test('the window starts that far back and keeps the same six hours ahead', () {
+      final w = GuideWindow.around(now, backHours: 24);
+      expect(w.start, DateTime(2026, 9, 20, 14, 0));
+      expect(w.end, DateTime(2026, 9, 21, 20, 0));
+      expect(w.end, GuideWindow.around(now).end, reason: 'only the past grows');
+      expect(w.xFor(now), closeTo((24 * 60 + 17) * pxPerMinute, 0.01));
+    });
+
+    test('channels without guide data get blocks for the whole of that past', () {
+      final ch = shift(1, 24);
+      final blocks = buildGuideMap([ch], const [], now, backHours: 24)[1]!;
+      expect(blocks.first.start!.toLocal(), DateTime(2026, 9, 20, 13, 0), reason: 'an hour before the window');
+      expect(blocks.last.end!.toLocal(), DateTime(2026, 9, 22, 14, 0), reason: 'still a day ahead');
+      final w = GuideWindow.around(now, backHours: 24);
+      expect(blocks.where(w.contains).first.start!.toLocal().isAfter(w.start), isFalse, reason: 'no hole at the left edge');
+    });
+  });
+
   group('GuideWindow', () {
     test('starts two hours before now floored to :00/:30, spans 8 hours, 30-minute slots', () {
       final w = GuideWindow.around(now);

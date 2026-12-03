@@ -20,7 +20,7 @@ final _channelGuideProvider = FutureProvider.family<List<EpgProgramme>, ({int ch
 
 /// TV guide grid, matching the web player's live page: category chips,
 /// prev / Now / next paging, sticky channel column and time header, 30-minute
-/// columns, a now marker that moves every 30 s, and placeholder blocks for
+/// columns (back to where the channels' recordings begin, up to a day), a now marker that moves every 30 s, and placeholder blocks for
 /// channels without guide data. Every block is tappable.
 class GuideScreen extends ConsumerStatefulWidget {
   const GuideScreen({super.key, this.highlightChannelId});
@@ -36,7 +36,9 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
   final _grid = EpgGridController();
   int? _categoryId;
   DateTime _now = DateTime.now().toUtc();
-  late GuideWindow _window = GuideWindow.around(_now);
+
+  /// The moment the grid's time range is built around (when the guide opened).
+  late DateTime _anchor = _now;
   Timer? _clock;
 
   @override
@@ -49,7 +51,7 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
         _now = DateTime.now().toUtc();
         // The window is anchored to the time the guide was opened; only
         // rebuild it if now has drifted past the visible range.
-        if (_now.toLocal().isAfter(_window.end)) _window = GuideWindow.around(_now);
+        if (_now.toLocal().isAfter(GuideWindow.around(_anchor).end)) _anchor = _now;
       });
     });
   }
@@ -102,11 +104,14 @@ class _GuideScreenState extends ConsumerState<GuideScreen> {
               builder: (all) {
                 final channels = _categoryId == null ? all : all.where((c) => c.categoryId == _categoryId).toList();
                 if (channels.isEmpty) return const EmptyView(message: 'No channels in this category.', icon: Icons.live_tv_outlined);
+                // The guide reaches back as far as any channel can be replayed
+                // (all channels, so the range does not move with the category).
+                final back = guideBackHours(all);
                 // Guide rows are optional: without them every channel gets placeholders.
-                final programmes = buildGuideMap(channels, guide.value ?? const [], _now);
+                final programmes = buildGuideMap(channels, guide.value ?? const [], _now, backHours: back);
                 return EpgGrid(
                   controller: _grid,
-                  window: _window,
+                  window: GuideWindow.around(_anchor, backHours: back),
                   channels: channels,
                   programmes: programmes,
                   now: _now,
