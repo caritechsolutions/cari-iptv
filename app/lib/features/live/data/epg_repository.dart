@@ -17,7 +17,7 @@ class EpgRepository {
     final res = await _api.get('/epg', cacheScope: 'epg', preferCache: preferCache, query: {
       if (date != null) 'date': formatDate(date),
       'limit': limit,
-      if (pastHours != null) 'past_hours': pastHours,
+      'past_hours': ?pastHours,
     });
     return res.envelope.dataAsList.map(EpgChannelSchedule.fromJson).toList(growable: false);
   }

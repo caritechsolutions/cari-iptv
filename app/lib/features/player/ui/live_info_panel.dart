@@ -135,7 +135,7 @@ class _LiveInfoPanelState extends ConsumerState<LiveInfoPanel> {
     final nn = nowAndNext(mine, _now);
     _armBoundary(nn.now, nn.next);
     // This channel's schedule reaches back as far as it can be replayed.
-    final window = GuideWindow.around(_now, backHours: guideBackHours([if (channel != null) channel]));
+    final window = GuideWindow.around(_now, backHours: guideBackHours([?channel]));
     final blocks = mine.where(window.contains).toList();
     _autoScroll(blocks, ready: ready);
     final timeFmt = DateFormat.Hm();
