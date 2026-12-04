@@ -229,6 +229,10 @@ def main():
     r = sh(['ffmpeg', '-v', 'error', '-i', d['data']['url'], '-map', '0:v:0', '-f', 'null', '-'], timeout=90)
     check(r.returncode == 0 and not r.stderr.strip(), f'an episode through the edge: {r.stderr[:300]}')
     check(fetch(film.replace(f'vod{vs}_movie-e2e', f'vod{vs}_episode-e2e'))[0] == 403, 'the address of one title does not open another')
+    # the dashboard names films and episodes as people know them
+    time.sleep(6)
+    ov = json.loads(php("echo json_encode((new CariIPTV\\Services\\EdgeService())->overview());"))
+    check(ov['titles'].get(f'vod{vs}_movie-e2e') in ('e2e-film', 'e2e-paid-film') and ov['titles'].get(f'vod{vs}_episode-e2e') == 'e2e show S1 E1' and 'test' not in ov['titles'], ov['titles'])
     # country rules on titles: a film by its own rule, an episode by its series' rule
     php(f"(new CariIPTV\\Services\\EdgeService())->saveRule('movie', {out['m']}, 'block', 'BB');")
     st, d = api(f"/api/v1/movies/{out['m']}/play", jwt)

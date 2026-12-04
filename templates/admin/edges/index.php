@@ -59,7 +59,7 @@ $e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         <p class="muted small" style="margin:0.5rem 0 0">Circles are edges (green up, amber draining, red down, grey off). Blue circles are viewers by country.</p></div></div>
     <div>
         <div class="card" style="margin-bottom:1rem"><div class="card-header"><h3 class="card-title">Viewers by country</h3></div><div class="card-body"><ul class="mini-list" id="byCountry"></ul></div></div>
-        <div class="card"><div class="card-header"><h3 class="card-title">Viewers by channel</h3></div><div class="card-body"><ul class="mini-list" id="byChannel"></ul></div></div>
+        <div class="card"><div class="card-header"><h3 class="card-title">Viewers by channel or title</h3></div><div class="card-body"><ul class="mini-list" id="byChannel"></ul></div></div>
     </div>
 </div>
 
@@ -162,7 +162,7 @@ $e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         document.getElementById('sMbps').textContent = data.mbps + ' Mb/s';
         document.getElementById('sTime').textContent = new Date().toLocaleTimeString();
         list('byCountry', (data.countries || []).map(function (c) { return [c.name, c.viewers]; }), 'Nobody watching');
-        list('byChannel', Object.keys(data.channels || {}).map(function (k) { return [k, data.channels[k]]; }), 'Nobody watching');
+        list('byChannel', Object.keys(data.channels || {}).map(function (k) { return [(data.titles || {})[k] || k, data.channels[k]]; }), 'Nobody watching');
         var tb = document.getElementById('edgeRows'); tb.textContent = '';
         if (!data.edges.length) { var tr0 = el('tr'); var td0 = el('td', 'No edges yet. Add the first one: the edge beside the packager.', 'muted'); td0.colSpan = 10; tr0.appendChild(td0); tb.appendChild(tr0); }
         data.edges.forEach(function (x) {

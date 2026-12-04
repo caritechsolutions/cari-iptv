@@ -610,6 +610,38 @@ class EdgeService
             $c = GeoService::countries()[$cc] ?? null;
             $countries[] = ['code' => $cc, 'name' => GeoService::countryName($cc), 'viewers' => $n, 'lat' => $c[1] ?? null, 'lng' => $c[2] ?? null];
         }
-        return ['edges' => $edges, 'up' => $up, 'sessions' => $sessions, 'mbps' => round($mbps, 1), 'countries' => $countries, 'channels' => $byChannel, 'now' => time()];
+        return ['edges' => $edges, 'up' => $up, 'sessions' => $sessions, 'mbps' => round($mbps, 1), 'countries' => $countries, 'channels' => $byChannel,
+                'titles' => $this->vodTitles(array_keys($byChannel)), 'now' => time()];
+    }
+
+    /**
+     * What the edges call a film or an episode (vod1_movie-4) to what a person calls it, for the
+     * dashboard: ['vod1_movie-4' => 'Black Sails S1 E3', ...]. Names it cannot place are left out.
+     */
+    public function vodTitles(array $names): array
+    {
+        $out = [];
+        foreach (array_slice($names, 0, 40) as $name) {
+            if (!preg_match('/^vod\d+_([A-Za-z0-9_-]+)$/', (string) $name, $m)) {
+                continue;
+            }
+            $like = '%/' . str_replace('_', '\\_', $m[1]) . '/master.m3u8';
+            try {
+                $row = $this->db->fetch("SELECT title FROM movies WHERE stream_url LIKE ? LIMIT 1", [$like]);
+                if ($row) {
+                    $out[$name] = (string) $row['title'];
+                    continue;
+                }
+                $row = $this->db->fetch(
+                    "SELECT s.title, sn.season_number, e.episode_number FROM series_episodes e JOIN series s ON s.id = e.series_id
+                     JOIN series_seasons sn ON sn.id = e.season_id WHERE e.stream_url LIKE ? LIMIT 1", [$like]);
+                if ($row) {
+                    $out[$name] = $row['title'] . ' S' . (int) $row['season_number'] . ' E' . (int) $row['episode_number'];
+                }
+            } catch (\Throwable $e) {
+                // the dashboard then shows the edge's own name for it
+            }
+        }
+        return $out;
     }
 }
