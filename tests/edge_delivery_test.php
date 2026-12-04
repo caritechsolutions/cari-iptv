@@ -110,7 +110,7 @@ check('counting in a window', Cache::hit('u1', 60, 1000) === 1 && Cache::hit('u1
 
 // ---- with the database
 $db = Database::getInstance();
-$db->execute("DELETE FROM edges"); $db->execute("DELETE FROM geo_rules"); $db->execute("DELETE FROM settings WHERE `group` = 'edge'");
+$db->execute("DELETE FROM edges"); $db->execute("DELETE FROM geo_rules"); $db->execute("DELETE FROM vod_servers"); $db->execute("DELETE FROM settings WHERE `group` = 'edge'");
 $svc = new EdgeService();
 check('defaults', $svc->config()['token_ttl'] === 21600 && $svc->config()['geo_mode'] === 'off' && $svc->config()['enabled'] === true);
 $keys = $svc->keys();
@@ -141,6 +141,44 @@ check('the token names the viewer, country and channel', $tp[3] === '7' && $tp[4
     && $tp[7] === EdgeService::b64url(hash_hmac('sha256', implode('.', array_slice($tp, 0, 7)), hex2bin($keys[0]['key']), true)));
 check('the same token works on the fallback', explode('/', parse_url($d['fallback_urls'][0], PHP_URL_PATH))[2] === $tok);
 check('other streams are left alone', $svc->deliver(['id' => 6, 'stream_url' => 'https://cdn.example/x.m3u8'], 'live/master.m3u8', 7, 'BB') === null);
+
+// ---- films and episodes
+$db->execute("DELETE FROM vod_servers");
+$db->execute("INSERT INTO vod_servers (id, name, url, api_key, is_active) VALUES (1, 'VOD 1', 'https://vod1.example.net/', 'k', 1), (2, 'Old', 'https://old.example.net', 'k', 0)");
+$servers = $svc->vodServers();
+check('the VOD servers in use', count($servers) === 1 && $servers[0]['id'] === 1 && $servers[0]['url'] === 'https://vod1.example.net' && $servers[0]['edge_url'] === 'https://vod1.example.net', $servers);
+$place = fn(string $u) => EdgeService::vodPlace($u, $servers);
+check('a title on our VOD server: its server and folder', $place('https://vod1.example.net/content/movie-4/master.m3u8') === [1, 'movie-4']
+    && $place(' http://VOD1.example.net:8090/episode_12-a/master.m3u8 ') === [1, 'episode_12-a']);
+foreach (['https://cdn.example.net/content/movie-4/master.m3u8' => 'another host', 'https://old.example.net/content/movie-4/master.m3u8' => 'a VOD server no longer in use',
+          'https://vod1.example.net/content/movie.4/master.m3u8' => 'a folder with a dot', 'https://vod1.example.net/content/a/b/master.m3u8' => 'a deeper path',
+          'https://vod1.example.net/content/movie-4/manifest.mpd' => 'not HLS', 'https://vod1.example.net/content/movie-4/master.m3u8?x=1' => 'a query string',
+          'https://vod1.example.net/content/' . str_repeat('a', 49) . '/master.m3u8' => 'a folder too long for a token', '' => 'nothing'] as $u => $why) {
+    check("left as it is: $why", $place($u) === null, $u);
+}
+$v = $svc->deliverVod('https://vod1.example.net/content/movie-4/master.m3u8', 9, 'BB');
+check('a film goes to the nearest edge, with the other as fallback', str_starts_with($v['url'], 'https://edge1.example.net:8843/t/') && str_ends_with($v['url'], '/vod1_movie-4/master.m3u8')
+    && count($v['fallback_urls']) === 1 && str_ends_with($v['fallback_urls'][0], '/vod1_movie-4/master.m3u8') && $v['expires_in'] === 21600, $v);
+$vp = explode('.', explode('/', parse_url($v['url'], PHP_URL_PATH))[2]);
+check('the token is for that title only', count($vp) === 8 && $vp[3] === '9' && $vp[4] === 'BB' && $vp[5] === 'vod1_movie-4'
+    && $vp[7] === EdgeService::b64url(hash_hmac('sha256', implode('.', array_slice($vp, 0, 7)), hex2bin($keys[0]['key']), true)), $vp);
+check('a film elsewhere keeps its own address', $svc->deliverVod('https://cdn.example.net/films/1/master.m3u8', 9, 'BB') === null);
+$rep = $svc->report("$id1:$secret1", ['sessions' => 12, 'mbps' => 40.5, 'countries' => ['BB' => 10, 'TT' => 2], 'channels' => ['test1' => 12]]);
+check('edges are told the VOD servers', $rep['vod'] === [['id' => 1, 'url' => 'https://vod1.example.net']], $rep['vod'] ?? null);
+$svc->saveConfig(['vod_origins' => '{"1":"http://192.168.110.20:8090/","2":"javascript:alert(1)","x":"http://a.b","3":"http://ok.example"}']);
+check('local addresses for the edges: only real addresses are kept', $svc->config()['vod_origins'] === [1 => 'http://192.168.110.20:8090', 3 => 'http://ok.example'], $svc->config()['vod_origins']);
+$rep = $svc->report("$id1:$secret1", ['sessions' => 12, 'mbps' => 40.5, 'countries' => ['BB' => 10, 'TT' => 2], 'channels' => ['test1' => 12]]);
+check('edges are told the local address when one is set', $rep['vod'] === [['id' => 1, 'url' => 'http://192.168.110.20:8090']], $rep['vod'] ?? null);
+check('the viewer\'s address is still an edge', str_contains($svc->deliverVod('https://vod1.example.net/content/movie-4/master.m3u8', 9, 'BB')['url'], '/vod1_movie-4/'));
+$svc->saveConfig(['vod_origins' => '{}']);
+check('local addresses cleared', $svc->config()['vod_origins'] === [] && $svc->vodServers()[0]['edge_url'] === 'https://vod1.example.net');
+check('keys through the middleware until switched', $svc->config()['keys_via_edges_only'] === false);
+$svc->saveConfig(['keys_via_edges_only' => '1']);
+check('keys only through the edges once switched', (new EdgeService())->config()['keys_via_edges_only'] === true);
+$svc->saveConfig(['keys_via_edges_only' => '0', 'edge_delivery' => '0']);
+check('edge delivery off: films keep their own address', (new EdgeService())->deliverVod('https://vod1.example.net/content/movie-4/master.m3u8', 9, 'BB') === null);
+$svc->saveConfig(['edge_delivery' => '1']);
+
 $svc->setFlag($id2, 'draining', true);
 check('draining: no new viewers', str_starts_with($svc->deliver($ch, 'live/master.m3u8', 7, 'TT')['url'], 'https://edge1.'));
 $svc->setFlag($id2, 'draining', false);
@@ -196,7 +234,7 @@ check('overview', $o['up'] === 2 && $o['sessions'] === 3 && $o['countries'][0]['
 $svc->delete($id1);
 check('removing an edge frees the ones it fed', $svc->find($id1) === null && $svc->find($id2)['parent_id'] === null);
 
-$db->execute("DELETE FROM edges"); $db->execute("DELETE FROM geo_rules"); $db->execute("DELETE FROM settings WHERE `group` = 'edge'");
+$db->execute("DELETE FROM edges"); $db->execute("DELETE FROM geo_rules"); $db->execute("DELETE FROM vod_servers"); $db->execute("DELETE FROM settings WHERE `group` = 'edge'");
 exec('rm -rf ' . escapeshellarg($tmp));
 echo "\n$pass passed, $fail failed\n";
 exit($fail ? 1 : 0);

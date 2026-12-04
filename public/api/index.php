@@ -140,6 +140,7 @@ $router->group(['prefix' => 'api/v1'], function ($router) {
     // Movies
     $router->get('/movies', [ContentController::class, 'movies'], ['api_auth']);
     $router->get('/movies/featured', [ContentController::class, 'moviesFeatured'], ['api_auth']);
+    $router->get('/movies/{id}/play', [ContentController::class, 'moviePlay'], ['api_auth']);
     $router->get('/movies/{id}', [ContentController::class, 'movie'], ['api_auth']);
 
     // Series / TV Shows
@@ -147,6 +148,7 @@ $router->group(['prefix' => 'api/v1'], function ($router) {
     $router->get('/series/{id}', [ContentController::class, 'seriesDetail'], ['api_auth']);
 
     // Episodes
+    $router->get('/episodes/{id}/play', [ContentController::class, 'episodePlay'], ['api_auth']);
     $router->get('/episodes/{id}', [ContentController::class, 'episode'], ['api_auth']);
 
     // DRM License Proxy (ClearKey — GET for simple lookup, POST for EME standard)

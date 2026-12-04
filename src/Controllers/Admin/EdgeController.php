@@ -144,6 +144,7 @@ class EdgeController
             'pageTitle' => 'Geo-blocking & Delivery',
             'config' => $this->edges->config(),
             'rules' => $this->edges->rules(),
+            'vodServers' => $this->edges->vodServers(),
             'countries' => $this->countries(),
             'geoDb' => (new GeoService())->info(),
             'cert' => $this->edges->certificateInfo(),

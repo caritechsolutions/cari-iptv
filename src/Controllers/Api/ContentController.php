@@ -88,10 +88,11 @@ class ContentController extends BaseApiController
     }
 
     /**
-     * Who is asking and from where, and whether they may watch this channel.
-     * Stops the request with the reason when they may not. Returns [subscriber id, country].
+     * Who is asking and from where, and whether they may watch this channel, film or series.
+     * Stops the request with the reason when they may not. Returns [subscriber id, country, edge service].
+     * $type is channel, movie or series (an episode is checked as its series).
      */
-    private function gate(array $channel): array
+    private function gate(array $item, string $type = 'channel'): array
     {
         $uid = (int) ($_REQUEST['__subscriber_id'] ?? 0);
         $edge = new \CariIPTV\Services\EdgeService();
@@ -101,19 +102,73 @@ class ContentController extends BaseApiController
             $this->error('Too many requests. Please wait a moment and try again.', 429, 'RATE_LIMITED');
         }
         // the same rule the apps apply before offering Play, enforced here as well
-        if ($cfg['enforce_entitlement'] && array_key_exists('is_free', $channel) && !$channel['is_free'] && $uid > 0) {
+        if ($cfg['enforce_entitlement'] && array_key_exists('is_free', $item) && !$item['is_free'] && $uid > 0) {
             $ent = $this->service->getSubscriberEntitlements($uid);
+            $mine = $ent[$type === 'series' ? 'series' : $type . 's'] ?? [];
             $locked = empty($ent['has_subscription'])
-                || (!empty($channel['is_restricted']) && !in_array((int) $channel['id'], $ent['channels'] ?? [], true));
+                || (!empty($item['is_restricted']) && !in_array((int) $item['id'], $mine, true));
             if ($locked) {
-                $this->error('This channel is part of a subscription package.', 403, 'NOT_ENTITLED');
+                $this->error($type === 'channel' ? 'This channel is part of a subscription package.' : 'This title is part of a subscription package.', 403, 'NOT_ENTITLED');
             }
         }
         $cc = $edge->viewerCountry();
-        if (!$edge->mayWatchHere('channel', (int) $channel['id'], $cc)) {
+        if (!$edge->mayWatchHere($type, (int) $item['id'], $cc)) {
             $this->error('This is not available in your country.', 403, 'GEO_BLOCKED');
         }
         return [$uid, $cc, $edge];
+    }
+
+    /** The answer to a play request for a film or an episode: an edge with a token, or the stored address. */
+    private function vodAnswer(string $kind, int $id, string $streamUrl, int $uid, string $cc, \CariIPTV\Services\EdgeService $edge): void
+    {
+        if (trim($streamUrl) === '') {
+            $this->error('This title has no video yet.', 404, 'NO_STREAM');
+        }
+        $d = $edge->deliverVod($streamUrl, $uid, $cc);
+        header('Cache-Control: no-store');
+        $this->ok([
+            'content_type' => $kind,
+            'id' => $id,
+            'url' => $d['url'] ?? $streamUrl,
+            'fallback_urls' => $d['fallback_urls'] ?? [],
+            'expires_in' => $d['expires_in'] ?? null,
+            'via' => $d ? 'edge' : 'direct',
+            'country' => $cc,
+        ]);
+    }
+
+    /**
+     * GET /api/v1/movies/{id}/play
+     * The address to play a film from: an edge chosen for this viewer, with a token and
+     * other edges to fall back on. A film that is not on one of our VOD servers (or when
+     * no edge is up) answers with its stored address. Package and country are checked here.
+     */
+    public function moviePlay(string $id): void
+    {
+        $movie = $this->service->getMovie((int) $id);
+        if (!$movie) {
+            $this->notFound('Movie not found');
+        }
+        [$uid, $cc, $edge] = $this->gate($movie, 'movie');
+        $this->vodAnswer('movie', (int) $movie['id'], (string) ($movie['stream_url'] ?? ''), $uid, $cc, $edge);
+    }
+
+    /**
+     * GET /api/v1/episodes/{id}/play
+     * As for a film. Package and country rules are those of the episode's series.
+     */
+    public function episodePlay(string $id): void
+    {
+        $episode = $this->service->getEpisode((int) $id);
+        if (!$episode) {
+            $this->notFound('Episode not found');
+        }
+        $series = $this->service->getSeriesDetail((int) $episode['series_id']);
+        if (!$series) {
+            $this->notFound('Episode not found');
+        }
+        [$uid, $cc, $edge] = $this->gate($series, 'series');
+        $this->vodAnswer('episode', (int) $episode['id'], (string) ($episode['stream_url'] ?? ''), $uid, $cc, $edge);
     }
 
     /**
@@ -388,6 +443,11 @@ class ContentController extends BaseApiController
 
         if (empty($contentId)) {
             $this->error('content_id is required', 400);
+        }
+        // This address cannot ask who is calling (players fetch keys without signing in). Once every
+        // app plays through the edges, which give each key under the viewer's token, it is closed.
+        if ((new \CariIPTV\Services\EdgeService())->config()['keys_via_edges_only']) {
+            $this->error('Keys are given by the edges.', 403, 'KEYS_VIA_EDGES');
         }
 
         try {

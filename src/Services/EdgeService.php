@@ -51,6 +51,8 @@ class EdgeService
                 'rate_login' => max(0, (int) ($g['rate_login'] ?? 120)),
                 'shared_cache' => max(0, min(60, (int) ($g['shared_cache'] ?? 5))),
                 'enforce_entitlement' => ($g['enforce_entitlement'] ?? '1') !== '0',
+                'vod_origins' => self::origins((string) ($g['vod_origins'] ?? '')),
+                'keys_via_edges_only' => ($g['keys_via_edges_only'] ?? '0') === '1',
             ];
         }
         return $this->cfg;
@@ -58,17 +60,34 @@ class EdgeService
 
     public function saveConfig(array $in): void
     {
-        $allowed = ['edge_delivery', 'token_ttl', 'geo_mode', 'geo_countries', 'geo_unknown', 'local_country', 'ip_source', 'cert_dir', 'rate_play', 'rate_login', 'shared_cache', 'enforce_entitlement'];
+        $allowed = ['edge_delivery', 'token_ttl', 'geo_mode', 'geo_countries', 'geo_unknown', 'local_country', 'ip_source', 'cert_dir', 'rate_play', 'rate_login', 'shared_cache', 'enforce_entitlement', 'vod_origins', 'keys_via_edges_only'];
         foreach ($allowed as $k) {
             if (array_key_exists($k, $in)) {
-                $v = is_array($in[$k]) ? implode(',', $in[$k]) : (string) $in[$k];
+                $v = is_array($in[$k]) ? ($k === 'vod_origins' ? (string) json_encode($in[$k]) : implode(',', $in[$k])) : (string) $in[$k];
                 if ($k === 'geo_countries') {
                     $v = implode(',', self::codes($v));
+                }
+                if ($k === 'vod_origins') {
+                    $v = (string) json_encode((object) self::origins($v));
                 }
                 $this->settings->set($k, $v, 'edge');
             }
         }
         $this->cfg = null;
+    }
+
+    /** '{"1":"http://10.0.0.5:8090/"}' -> [1 => 'http://10.0.0.5:8090']: the address the edges fetch each VOD server from. */
+    public static function origins(string $json): array
+    {
+        $out = [];
+        $in = json_decode($json, true);
+        foreach (is_array($in) ? $in : [] as $id => $url) {
+            $url = rtrim(trim((string) $url), '/');
+            if ((int) $id > 0 && preg_match('#^https?://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~/\-]*)?$#', $url)) {
+                $out[(int) $id] = $url;
+            }
+        }
+        return $out;
     }
 
     /** "bb, TT;us" -> ['BB','TT','US'] */
@@ -293,6 +312,7 @@ class EdgeService
             'revoked' => array_map(fn($r) => ['uid' => (int) $r['uid'], 'before' => (int) $r['before']], $this->revocations()),
             'parent' => '',
             'children' => [],
+            'vod' => array_map(fn($v) => ['id' => $v['id'], 'url' => $v['edge_url']], $this->vodServers()),
             'note' => (int) $edge['enabled'] ? '' : 'This edge is switched off in the middleware: no viewers are sent to it.',
         ];
         if (!empty($edge['parent_id'])) {
@@ -402,6 +422,67 @@ class EdgeService
         }
         $t = $this->mint($uid, $cc, $name);
         $urls = array_map(fn($e) => 'https://' . $e['host'] . ':' . (int) $e['port'] . '/t/' . $t['token'] . '/' . $name . '/' . $rel, $edges);
+        return ['url' => $urls[0], 'fallback_urls' => array_slice($urls, 1), 'expires_in' => $t['expires_in'], 'edge' => $edges[0]['name']];
+    }
+
+    // ---------------------------------------------------------------- films and episodes
+    /**
+     * The VOD servers in use: id, name, url (the address titles are stored under) and edge_url
+     * (where the edges beside it fetch from: the local address set in Delivery, or the same).
+     */
+    public function vodServers(): array
+    {
+        try {
+            $rows = $this->db->fetchAll("SELECT id, name, url FROM vod_servers WHERE is_active = 1 ORDER BY id");
+        } catch (\Throwable $e) {
+            return [];              // no VOD server has ever been added
+        }
+        $local = $this->config()['vod_origins'];
+        return array_map(fn($r) => [
+            'id' => (int) $r['id'], 'name' => (string) $r['name'], 'url' => rtrim((string) $r['url'], '/'),
+            'edge_url' => $local[(int) $r['id']] ?? rtrim((string) $r['url'], '/'),
+        ], $rows);
+    }
+
+    /**
+     * Where a title lives, from its address: [VOD server id, folder] for
+     * http(s)://<a VOD server's host>[/content]/FOLDER/master.m3u8, null for anything else
+     * (another host, another kind of stream, or a folder name an edge cannot carry).
+     */
+    public static function vodPlace(string $streamUrl, array $servers): ?array
+    {
+        if (!preg_match('#^https?://([^/?\s:]+)(?::\d+)?(?:/content)?/([A-Za-z0-9_-]{1,48})/master\.m3u8$#', trim($streamUrl), $m)) {
+            return null;
+        }
+        foreach ($servers as $s) {
+            if (strcasecmp((string) parse_url($s['url'], PHP_URL_HOST), $m[1]) === 0) {
+                return [(int) $s['id'], $m[2]];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Where a viewer should fetch a film or an episode from, given its stored address. Null when it
+     * is not on one of our VOD servers, edge delivery is off, or no edge is up: the caller then gives
+     * the stored address, as before edges existed.
+     */
+    public function deliverVod(string $streamUrl, int $uid, string $cc): ?array
+    {
+        if (!$this->config()['enabled']) {
+            return null;
+        }
+        $place = self::vodPlace($streamUrl, $this->vodServers());
+        if ($place === null) {
+            return null;
+        }
+        $edges = self::pick($this->db->fetchAll("SELECT * FROM edges WHERE enabled = 1"), $cc, time());
+        if (!$edges) {
+            return null;
+        }
+        $name = 'vod' . $place[0] . '_' . $place[1];
+        $t = $this->mint($uid, $cc, $name);
+        $urls = array_map(fn($e) => 'https://' . $e['host'] . ':' . (int) $e['port'] . '/t/' . $t['token'] . '/' . $name . '/master.m3u8', $edges);
         return ['url' => $urls[0], 'fallback_urls' => array_slice($urls, 1), 'expires_in' => $t['expires_in'], 'edge' => $edges[0]['name']];
     }
 

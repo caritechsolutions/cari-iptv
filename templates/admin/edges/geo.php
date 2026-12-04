@@ -69,7 +69,7 @@ $names = fn(string $list) => implode(', ', array_map(fn($c) => $countries[$c] ??
         <div class="card-header"><h3 class="card-title">Rules for single titles</h3></div>
         <div class="card-body">
             <p class="muted small">A title with a rule follows its rule instead of the service list. Channels are checked when Play is pressed.
-                Rules on movies and series are stored for when they move behind the edges; they are not enforced yet.</p>
+                A rule on a series covers all its episodes.</p>
             <div class="table-container"><table>
                 <thead><tr><th>Title</th><th>Kind</th><th>Rule</th><th></th></tr></thead>
                 <tbody>
@@ -135,6 +135,15 @@ $names = fn(string $list) => implode(', ', array_map(fn($c) => $countries[$c] ??
                     <span class="muted small">Keep it generous: a hotel's guests share one address.</span></div>
             </div>
             <div class="form-group"><label class="form-label">Folder holding the edges' certificate</label><input class="form-input" id="dCert" value="<?= $e($config['cert_dir']) ?>"></div>
+            <?php if (!empty($vodServers)): ?>
+            <div class="form-group"><label class="form-label">Where the edges fetch movies and episodes from</label>
+                <?php foreach ($vodServers as $vs): ?>
+                <div class="row-gap" style="margin-bottom:0.4rem"><span style="min-width:9rem"><?= $e($vs['name']) ?></span>
+                    <input class="form-input vodOrigin" data-id="<?= (int) $vs['id'] ?>" value="<?= $e($config['vod_origins'][$vs['id']] ?? '') ?>" placeholder="<?= $e($vs['url']) ?>"></div>
+                <?php endforeach; ?>
+                <span class="muted small">The VOD server's address on the local network, e.g. http://192.168.110.20:8090, used by the edge beside it. Empty: its public address.</span></div>
+            <label style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.75rem"><input type="checkbox" id="dKeys"<?= $config['keys_via_edges_only'] ? ' checked' : '' ?>> Give movie keys only through the edges (tick once every app plays movies through an edge; older app versions then stop playing encrypted movies)</label>
+            <?php endif; ?>
             <button class="btn btn-primary" onclick="saveDelivery()">Save</button>
         </div>
     </div>
@@ -183,7 +192,14 @@ $names = fn(string $list) => implode(', ', array_map(fn($c) => $countries[$c] ??
         document.getElementById('gNames').textContent = out.join(', ');
     });
     window.saveGeo = function () { post('/admin/edges/geo/save', { geo_mode: v('gMode'), geo_countries: v('gCountries'), geo_unknown: v('gUnknown'), local_country: v('gLocal'), ip_source: v('gSource') }).then(function (r) { done(r, true); }); };
-    window.saveDelivery = function () { post('/admin/edges/geo/save', { edge_delivery: document.getElementById('dOn').checked ? '1' : '0', enforce_entitlement: document.getElementById('dEnt').checked ? '1' : '0', token_hours: v('dHours'), shared_cache: v('dShared'), rate_play: v('dPlay'), rate_login: v('dLogin'), cert_dir: v('dCert') }).then(function (r) { done(r, true); }); };
+    window.saveDelivery = function () {
+        var d = { edge_delivery: document.getElementById('dOn').checked ? '1' : '0', enforce_entitlement: document.getElementById('dEnt').checked ? '1' : '0', token_hours: v('dHours'), shared_cache: v('dShared'), rate_play: v('dPlay'), rate_login: v('dLogin'), cert_dir: v('dCert') };
+        var origins = {}, bad = null, boxes = document.querySelectorAll('.vodOrigin');
+        boxes.forEach(function (b) { var u = b.value.trim(); if (u && !/^https?:\/\/[^\s\/]+/.test(u)) bad = u; if (u) origins[b.getAttribute('data-id')] = u; });
+        if (bad) { note('"' + bad + '" is not an address: it should start with http:// or https://'); return; }
+        if (boxes.length) { d.vod_origins = JSON.stringify(origins); d.keys_via_edges_only = document.getElementById('dKeys').checked ? '1' : '0'; }
+        post('/admin/edges/geo/save', d).then(function (r) { done(r, true); });
+    };
     window.dropRule = function (id) { if (confirm('Remove this rule?')) post('/admin/edges/geo/rules/' + id + '/delete').then(function (r) { done(r, true); }); };
     window.addRule = function () {
         if (!picked) { note('Choose a title from the search results first.'); return; }

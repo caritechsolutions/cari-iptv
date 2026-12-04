@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""End to end: packager -> edges -> middleware API, the way an app uses it.
+"""End to end: packager and VOD server -> edges -> middleware API, the way an app uses it.
 
 Starts a real caripack (recording a generated stream), two cariedge processes and this
 middleware under PHP's built-in server against a TEST database, then asks the API for
-play addresses and plays them.
+play addresses and plays them. A stand-in VOD server holds an encrypted film laid out as
+the real one lays titles out; it is played, and decrypted, through the edges.
 
   DB_HOST=127.0.0.1 DB_DATABASE=cari_test DB_USERNAME=cari DB_PASSWORD=... \
   CARICODER=/path/to/Caricoder2 python3 tests/e2e_edge.py [--keep]
 
 --keep leaves everything running at the end (for looking at the admin pages).
 """
-import hashlib, json, os, shutil, signal, ssl, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import hashlib, http.server, json, os, shutil, signal, ssl, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CC = os.environ.get('CARICODER', os.path.join(ROOT, '..', 'caricoder2'))
 PACK, EDGE = os.path.join(CC, 'caripack', 'caripack'), os.path.join(CC, 'cariedge', 'cariedge')
 WORK = tempfile.mkdtemp(prefix='cari-e2e-')
-MW, P_PORT, UDP, E1, E2 = 18700, 18760, 15030, 18770, 18780
+MW, P_PORT, UDP, E1, E2, VOD = 18700, 18760, 15030, 18770, 18780, 18790
 ENV = dict(os.environ, JWT_SECRET='e2e-secret-e2e-secret-e2e-secret-12', APP_ENV='development')
 NOVERIFY = ssl.create_default_context(); NOVERIFY.check_hostname = False; NOVERIFY.verify_mode = ssl.CERT_NONE
 procs = []; passed = 0
@@ -50,6 +51,37 @@ def fetch(url):
     except urllib.error.HTTPError as e: return e.code, e.read()
 def edge_status(port): return json.loads(urllib.request.urlopen(f'http://127.0.0.1:{port + 1}/status', timeout=5).read())
 
+VOD_KEY = bytes(range(40, 56))
+vod_hits = {}
+
+def make_title(folder, key_id):
+    """A short encrypted HLS title in WORK/vod/<folder>, as the VOD server packages one."""
+    d = os.path.join(WORK, 'vod', folder)
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(WORK, 'vod.key'), 'wb').write(VOD_KEY)
+    open(os.path.join(WORK, 'keyinfo.txt'), 'w').write(f'/api/drm/key/{key_id}\n{WORK}/vod.key\n000102030405060708090a0b0c0d0e0f\n')
+    r = sh(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', '9',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '64k',
+            '-f', 'hls', '-hls_time', '2', '-hls_playlist_type', 'vod', '-hls_flags', 'independent_segments', '-hls_key_info_file', os.path.join(WORK, 'keyinfo.txt'),
+            '-hls_segment_filename', os.path.join(d, 'stream_360p_%04d.ts'), os.path.join(d, 'stream_360p.m3u8')])
+    assert r.returncode == 0, r.stderr
+    open(os.path.join(d, 'master.m3u8'), 'w').write('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360\nstream_360p.m3u8\n')
+
+def start_vod():
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            vod_hits[self.path] = vod_hits.get(self.path, 0) + 1
+            d = None
+            if self.path.startswith('/api/drm/key/'): d = VOD_KEY
+            elif self.path.startswith('/content/') and '..' not in self.path:
+                f = os.path.join(WORK, 'vod', self.path[9:])
+                if os.path.isfile(f): d = open(f, 'rb').read()
+            if d is None: self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers(); return
+            self.send_response(200); self.send_header('Content-Length', str(len(d))); self.end_headers(); self.wfile.write(d)
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', VOD), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
 def main():
     keep = '--keep' in sys.argv
     assert 'test' in os.environ.get('DB_DATABASE', ''), 'DB_DATABASE must be a test database'
@@ -57,7 +89,11 @@ def main():
     # ---- a clean slate in the test database
     out = json.loads(php(r'''
         $db = CariIPTV\Core\Database::getInstance();
-        foreach (['edges', 'geo_rules'] as $t) { $db->execute("DELETE FROM $t"); }
+        foreach (['edges', 'geo_rules', 'vod_servers'] as $t) { $db->execute("DELETE FROM $t"); }
+        $db->execute("DELETE e FROM series_episodes e JOIN series s ON s.id = e.series_id WHERE s.slug = 'e2e-show'");
+        $db->execute("DELETE sn FROM series_seasons sn JOIN series s ON s.id = sn.series_id WHERE s.slug = 'e2e-show'");
+        $db->execute("DELETE FROM series WHERE slug = 'e2e-show'");
+        $db->execute("DELETE FROM movies WHERE slug LIKE 'e2e-%%'");
         $db->execute("DELETE FROM settings WHERE `group` = 'edge'");
         $db->execute("DELETE FROM channels WHERE slug IN ('e2e-test', 'e2e-other', 'e2e-paid')");
         $db->execute("DELETE FROM subscribers WHERE email = 'e2e@example.com'");
@@ -72,16 +108,36 @@ def main():
         $paid = $mk('e2e-paid', 'https://pack.example.net/test/live/master.m3u8', 0);
         $db->execute("INSERT INTO subscribers (email, status, email_verified, created_at, updated_at) VALUES ('e2e@example.com', 'active', 1, ?, ?)", [$now, $now]);
         $uid = $db->lastInsertId();
+        // films and a series on a VOD server known by a public name; the edges reach it at a local address
+        $db->execute("INSERT INTO vod_servers (name, url, api_key, is_active, is_default) VALUES ('VOD e2e', 'https://vod.example.net', 'k', 1, 1)");
+        $vs = (int) $db->lastInsertId();
+        $film = function ($slug, $url, $free) use ($db) {
+            $db->execute("INSERT INTO movies (title, slug, status, stream_url, is_free) VALUES (?, ?, 'published', ?, ?)", [$slug, $slug, $url, $free]);
+            return (int) $db->lastInsertId();
+        };
+        $m = $film('e2e-film', 'https://vod.example.net/content/movie-e2e/master.m3u8', 1);
+        $mpaid = $film('e2e-paid-film', 'https://vod.example.net/content/movie-e2e/master.m3u8', 0);
+        $mother = $film('e2e-other-film', 'https://cdn.example.net/films/9/master.m3u8', 1);
+        $mnone = $film('e2e-empty-film', null, 1);
+        $db->execute("INSERT INTO series (title, slug, status, is_free) VALUES ('e2e show', 'e2e-show', 'published', 1)");
+        $show = (int) $db->lastInsertId();
+        $db->execute("INSERT INTO series_seasons (series_id, season_number, name) VALUES (?, 1, 'Season 1')", [$show]);
+        $season = (int) $db->lastInsertId();
+        $db->execute("INSERT INTO series_episodes (series_id, season_id, episode_number, name, stream_url) VALUES (?, ?, 1, 'Pilot', 'http://vod.example.net:8090/episode-e2e/master.m3u8')", [$show, $season]);
+        $ep = (int) $db->lastInsertId();
         $svc = new CariIPTV\Services\EdgeService();
-        $svc->saveConfig(['local_country' => 'BB']);
+        $svc->saveConfig(['local_country' => 'BB', 'vod_origins' => json_encode([$vs => 'http://127.0.0.1:%d'])]);
         [$e1, $s1] = $svc->create(['name' => 'Barbados 1', 'host' => '127.0.0.1', 'port' => %d, 'country' => 'BB', 'enabled' => 1]);
         [$e2, $s2] = $svc->create(['name' => 'Trinidad 1', 'host' => '127.0.0.1', 'port' => %d, 'country' => 'TT', 'parent_id' => $e1, 'enabled' => 1]);
         $jwt = (new CariIPTV\Services\JwtService())->createAccessToken(['id' => $uid, 'email' => 'e2e@example.com']);
-        echo json_encode(compact('ch', 'other', 'paid', 'uid', 'e1', 's1', 'e2', 's2', 'jwt'));
-    ''' % (E1, E2)))
+        echo json_encode(compact('ch', 'other', 'paid', 'uid', 'e1', 's1', 'e2', 's2', 'jwt', 'vs', 'm', 'mpaid', 'mother', 'mnone', 'show', 'ep'));
+    ''' % (VOD, E1, E2)))
     jwt = out['jwt']
 
     # ---- the chain
+    make_title('movie-e2e', 'movie-e2e')
+    shutil.copytree(os.path.join(WORK, 'vod', 'movie-e2e'), os.path.join(WORK, 'vod', 'episode-e2e'))
+    start_vod()
     start(['php', '-S', f'127.0.0.1:{MW}', '-t', os.path.join(ROOT, 'public')], 'php.log')
     open(os.path.join(WORK, 'pack.conf'), 'w').write(f'dir {WORK}/rec\nport {P_PORT}\nbind 127.0.0.1\nchannel test udp://127.0.0.1:{UDP} hours=1\nannounce http://127.0.0.1:{E1 + 1}\n')
     start([PACK, 'serve', '--config', os.path.join(WORK, 'pack.conf')], 'pack.log')
@@ -141,6 +197,53 @@ def main():
     time.sleep(6)
     ov = json.loads(php("echo json_encode((new CariIPTV\\Services\\EdgeService())->overview());"))
     check(ov['up'] == 2 and ov['sessions'] >= 1 and ov['channels'].get('test', 0) >= 1 and ov['countries'][0]['code'] == 'BB', {k: ov[k] for k in ('up', 'sessions', 'channels', 'countries')})
+
+    # ---- films and episodes
+    vs = out['vs']
+    check(api(f"/api/v1/movies/{out['m']}/play")[0] == 401, 'a film needs a signed-in viewer')
+    st, d = api(f"/api/v1/movies/{out['m']}/play", jwt)
+    check(st == 200 and d['data']['via'] == 'edge' and d['data']['content_type'] == 'movie' and d['data']['country'] == 'BB', d)
+    film = d['data']['url']
+    check(film.startswith(f'https://127.0.0.1:{E1}/t/') and film.endswith(f'/vod{vs}_movie-e2e/master.m3u8') and len(d['data']['fallback_urls']) == 1
+          and d['data']['fallback_urls'][0].startswith(f'https://127.0.0.1:{E2}/t/') and d['data']['expires_in'] == 21600, d)
+    variant = fetch(film.replace('master.m3u8', 'stream_360p.m3u8'))[1].decode()
+    check('URI="k/movie-e2e.key"' in variant and '/api/drm/key' not in variant, f'the key address through the edge: {variant[:300]}')
+    r = sh(['ffmpeg', '-v', 'error', '-i', film, '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], timeout=90)
+    check(r.returncode == 0 and not r.stderr.strip(), f'an encrypted film through the chosen edge: {r.stderr[:300]}')
+    seg_hits = {k: v for k, v in vod_hits.items() if k.startswith('/content/movie-e2e/') and k.endswith('.ts')}
+    check(len(seg_hits) >= 4 and set(seg_hits.values()) == {1}, f'each segment fetched from the VOD server once: {seg_hits}')
+    r = sh(['ffmpeg', '-v', 'error', '-i', d['data']['fallback_urls'][0], '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'], timeout=90)
+    check(r.returncode == 0 and not r.stderr.strip(), f'the film through the second edge: {r.stderr[:300]}')
+    check({k: v for k, v in vod_hits.items() if k.startswith('/content/movie-e2e/') and k.endswith('.ts')} == seg_hits, 'the second edge took the segments from the first, not from the VOD server')
+    check(edge_status(E1)['vod'] == [f'http://127.0.0.1:{VOD}'] and edge_status(E2)['vod'] == [f'https://127.0.0.1:{E1}'], f"where the edges fetch films from: {edge_status(E1)['vod']} {edge_status(E2)['vod']}")
+    st, d = api(f"/api/v1/movies/{out['mpaid']}/play", jwt)
+    check(st == 403 and d['error']['code'] == 'NOT_ENTITLED', d)
+    st, d = api(f"/api/v1/movies/{out['mother']}/play", jwt)
+    check(st == 200 and d['data']['via'] == 'direct' and d['data']['url'] == 'https://cdn.example.net/films/9/master.m3u8' and d['data']['fallback_urls'] == [], d)
+    st, d = api(f"/api/v1/movies/{out['mnone']}/play", jwt)
+    check(st == 404 and d['error']['code'] == 'NO_STREAM', d)
+    check(api('/api/v1/movies/99999999/play', jwt)[0] == 404 and api('/api/v1/episodes/99999999/play', jwt)[0] == 404, 'titles that do not exist')
+    st, d = api(f"/api/v1/episodes/{out['ep']}/play", jwt)
+    check(st == 200 and d['data']['via'] == 'edge' and d['data']['content_type'] == 'episode' and d['data']['url'].endswith(f'/vod{vs}_episode-e2e/master.m3u8'), d)
+    r = sh(['ffmpeg', '-v', 'error', '-i', d['data']['url'], '-map', '0:v:0', '-f', 'null', '-'], timeout=90)
+    check(r.returncode == 0 and not r.stderr.strip(), f'an episode through the edge: {r.stderr[:300]}')
+    check(fetch(film.replace(f'vod{vs}_movie-e2e', f'vod{vs}_episode-e2e'))[0] == 403, 'the address of one title does not open another')
+    # country rules on titles: a film by its own rule, an episode by its series' rule
+    php(f"(new CariIPTV\\Services\\EdgeService())->saveRule('movie', {out['m']}, 'block', 'BB');")
+    st, d = api(f"/api/v1/movies/{out['m']}/play", jwt)
+    check(st == 403 and d['error']['code'] == 'GEO_BLOCKED', d)
+    check(api(f"/api/v1/episodes/{out['ep']}/play", jwt)[0] == 200, 'a rule on a film does not touch a series')
+    php(f"(new CariIPTV\\Services\\EdgeService())->saveRule('series', {out['show']}, 'allow', 'US');")
+    st, d = api(f"/api/v1/episodes/{out['ep']}/play", jwt)
+    check(st == 403 and d['error']['code'] == 'GEO_BLOCKED', d)
+    php("CariIPTV\\Core\\Database::getInstance()->execute('DELETE FROM geo_rules');")
+    check(api(f"/api/v1/movies/{out['m']}/play", jwt)[0] == 200, 'rules removed')
+    # the middleware's own key address can be closed once every app plays through the edges
+    php("(new CariIPTV\\Services\\EdgeService())->saveConfig(['keys_via_edges_only' => '1']);")
+    st, d = api('/api/v1/drm/key/movie-e2e')
+    check(st == 403 and d['error']['code'] == 'KEYS_VIA_EDGES', d)
+    check(fetch(film.replace('master.m3u8', 'k/movie-e2e.key'))[1] == VOD_KEY, 'the edge still gives the key to a viewer with a token')
+    php("(new CariIPTV\\Services\\EdgeService())->saveConfig(['keys_via_edges_only' => '0']);")
 
     # a viewer is cut off
     check(fetch(url)[0] == 200, 'before cutting off')
