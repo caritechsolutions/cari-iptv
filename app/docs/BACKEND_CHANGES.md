@@ -350,5 +350,14 @@ chooses the edge and signs a token; apps never hold an edge address.
 - Scripts: `scripts/edge-cert.sh` (wildcard certificate through Cloudflare DNS),
   `scripts/geoip-update.php` (country list, monthly), `scripts/loadtest.py`.
 - Tests: `tests/edge_delivery_test.php`, `tests/e2e_edge.py` (need a TEST database).
-- Not done yet: movies and series still play from the VOD server directly (no token, and
-  geo rules on them are stored but not enforced); blocked titles are not hidden from listings.
+- `GET /api/v1/movies/{id}/play` and `GET /api/v1/episodes/{id}/play` (signed-in) answer like the
+  channel one: `{ content_type, id, url, fallback_urls, expires_in, via, country }`. Play `url`
+  instead of the listing's `stream_url`; on a failure try `fallback_urls` in order, then ask again
+  and carry on from the same position. `via: "direct"` means the title is not on one of our VOD
+  servers or no edge is up: `url` is then its own address. Errors: `403 GEO_BLOCKED`,
+  `403 NOT_ENTITLED`, `429 RATE_LIMITED`, `404 NO_STREAM`. An episode follows its series' package
+  and country rules. If the request itself fails (older server, no network) play `stream_url`.
+- Keys: through an edge the playlist names its key as `k/ID.key` beside it, fetched with the same
+  token. Nothing for the apps to do. `GET /api/v1/drm/key/{id}` answers `403 KEYS_VIA_EDGES` once
+  the Delivery switch "Give movie keys only through the edges" is on.
+- Not done yet: blocked titles are not hidden from listings.

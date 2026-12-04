@@ -1273,10 +1273,19 @@ cariedge --report every 5 s--> Middleware (viewers, Mb/s) and receives keys, cer
 | `tests/edge_delivery_test.php`, `tests/e2e_edge.py` | Tests (TEST database only) |
 
 Rules to keep:
-- Apps get stream addresses only from `GET /channels/{id}/play` and `/channels/{id}/timeshift`.
+- Apps get channel addresses only from `GET /channels/{id}/play` and `/channels/{id}/timeshift`.
   Never hand out a packager address when an edge is up.
 - A channel is "on the packager" when its `stream_url` ends `/NAME/live/master.m3u8`; `NAME` is the
   token's scope. Other channels are returned as they are (`via: "direct"`).
+- Movies and episodes: apps ask `GET /movies/{id}/play` and `/episodes/{id}/play` (package and
+  country are checked there; an episode by its series). A title is "on a VOD server" when its
+  `stream_url` is `http(s)://<an active vod_servers host>[/content]/FOLDER/master.m3u8`; the token's
+  scope is `vod<server id>_FOLDER` (no dots: the token's fields are separated by dots). Other
+  titles are returned as they are. Edges learn the VOD servers from the report answer (`vod`);
+  the local address they fetch from is in settings group `edge` (`vod_origins`).
+- The edge rewrites a VOD playlist's key address to `k/ID.key`, so keys come through the edge
+  under the viewer's token. The middleware's own `/drm/key/{id}` has no sign-in and is closed by
+  the Delivery switch "Give movie keys only through the edges" once every app uses the edges.
 - The token format is shared with `cariedge/src/token.c`: change both or neither.
 - An edge is healthy when it reported within `EdgeService::HEALTHY_SECONDS`.
 - Edge secrets are stored hashed; signing keys live in settings group `edge` (`sign_keys`).
