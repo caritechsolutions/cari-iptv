@@ -55,6 +55,14 @@ class ContentRepository {
     return (url: asString(j['url']), fallbacks: asUrlList(j['fallback_urls']));
   }
 
+  /// As [play], for a movie ([type] 'movie') or an episode ('episode') on a VOD
+  /// server. A title that is not on one answers with its own address.
+  Future<({String url, List<String> fallbacks})> playVod(String type, int id) async {
+    final res = await _api.get('/${type == 'episode' ? 'episodes' : 'movies'}/$id/play');
+    final j = res.envelope.dataAsJson;
+    return (url: asString(j['url']), fallbacks: asUrlList(j['fallback_urls']));
+  }
+
   Future<Page<Movie>> movies({
     int? categoryId,
     bool? featured,

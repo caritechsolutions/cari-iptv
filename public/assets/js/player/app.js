@@ -2312,7 +2312,7 @@ const CariApp = (function() {
 
     /** A short message over the player. */
     function liveNotice(text) {
-        const box = document.getElementById('livePlayerContainer');
+        const box = document.getElementById('livePlayerContainer') || document.getElementById('playerContainer');
         if (!box) return;
         const n = document.createElement('div');
         n.className = 'live-replay-bar live-replay-notice';
@@ -3477,14 +3477,8 @@ const CariApp = (function() {
             history.pushState(null, '', '/watch/episode/' + episodeId);
 
             // Load new stream
-            const streamUrl = item.stream_url || item.video_url || '';
             const drmConfig = item.drm || null;
-            if (streamUrl && window.shaka) {
-                await initShakaPlayer(video, streamUrl, drmConfig);
-            } else if (streamUrl) {
-                video.src = streamUrl;
-                video.play().catch(() => {});
-            }
+            if (!(await startVodStream(video, 'episode', item, drmConfig))) return;
 
             // Load subtitles
             const subtitles = item.subtitles || [];
@@ -3748,12 +3742,7 @@ const CariApp = (function() {
 
             // Play pre-roll ads, then start content
             const startContent = async () => {
-                if (streamUrl && window.shaka) {
-                    await initShakaPlayer(video, streamUrl, drmConfig);
-                } else if (streamUrl) {
-                    video.src = streamUrl;
-                    video.play().catch(() => {});
-                }
+                if (!(await startVodStream(video, type, item, drmConfig))) return;
 
                 // Load external subtitle tracks from API
                 const subtitles = item.subtitles || [];
@@ -4579,11 +4568,11 @@ const CariApp = (function() {
         }
     }
 
-    // ---- live TV and replays through the edges ---------------------------------
+    // ---- live TV, replays, movies and episodes through the edges -----------------
     // The middleware gives an address on an edge, valid for some hours, and other
     // edges to fall back on. liveDelivery remembers what is playing so that a failed
     // edge or an address that has run out can be replaced without the viewer doing anything.
-    let liveDelivery = null;      // { channelId, ask(), urls[], renewTimer, askedAt, replay }
+    let liveDelivery = null;      // { channelId, ask(), urls[], renewTimer, askedAt, replay, drm }
 
     function stopDelivery() {
         if (liveDelivery && liveDelivery.renewTimer) clearTimeout(liveDelivery.renewTimer);
@@ -4595,7 +4584,7 @@ const CariApp = (function() {
         for (let i = 0; i < urls.length; i++) {
             try {
                 if (window.shaka && shaka.Player.isBrowserSupported()) {
-                    await initShakaPlayer(video, urls[i], null, true);
+                    await initShakaPlayer(video, urls[i], (liveDelivery && liveDelivery.drm) || null, true);
                 } else {
                     video.src = urls[i];
                     await autoplayWithFallback(video);
@@ -4613,12 +4602,12 @@ const CariApp = (function() {
      * Starts a delivery: ask() asks the middleware and resolves to {url, fallback_urls, expires_in}.
      * Returns that answer once something is playing; throws what the middleware said otherwise.
      */
-    async function startDelivery(video, channelId, ask, replay) {
+    async function startDelivery(video, channelId, ask, replay, drm) {
         const res = await ask();        // a refusal leaves what is playing untouched
         const info = res && res.data;
         if (!info || !info.url) throw new Error('No stream address');
         stopDelivery();
-        const mine = liveDelivery = { channelId: channelId, ask: ask, urls: [], renewTimer: null, askedAt: Date.now(), replay: !!replay };
+        const mine = liveDelivery = { channelId: channelId, ask: ask, urls: [], renewTimer: null, askedAt: Date.now(), replay: !!replay, drm: drm || null };
         const ok = await loadFirstWorking(video, [info.url].concat(info.fallback_urls || []));
         if (liveDelivery !== mine) return info;       // the viewer moved on while it loaded
         if (!ok) { stopDelivery(); const e = new Error('The stream could not be started.'); e.loadFailed = true; throw e; }
@@ -4677,6 +4666,46 @@ const CariApp = (function() {
             if (e && e.code) { liveNotice(e.message); stopDelivery(); return; }
         }
         mine.busy = false;
+    }
+
+    /**
+     * Plays a movie or an episode. The address comes from the middleware (an edge chosen
+     * for this viewer, checked against package and country); the title's own address is
+     * used when the middleware cannot be asked or has no edge for it. Returns false when
+     * the middleware refused: its reason is shown and nothing plays.
+     */
+    async function startVodStream(video, type, item, drmConfig) {
+        const streamUrl = item.stream_url || item.video_url || '';
+        const old = document.getElementById('vodRefused');
+        if (old) old.remove();
+        if ((type === 'movie' || type === 'episode') && item.id && item.stream_url) {
+            try {
+                await startDelivery(video, type + ':' + item.id, () => CariAPI.getVodPlay(type, item.id), true, drmConfig);
+                return true;
+            } catch (err) {
+                if (err && ['GEO_BLOCKED', 'NOT_ENTITLED', 'RATE_LIMITED'].indexOf(err.code) >= 0) {
+                    if (shakaPlayer) { try { await shakaPlayer.destroy(); } catch {} shakaPlayer = null; }
+                    video.removeAttribute('src'); video.load();
+                    const box = video.parentElement;
+                    if (box) {
+                        const n = document.createElement('div');
+                        n.id = 'vodRefused';
+                        n.className = 'live-replay-bar live-replay-notice live-blocked';
+                        n.textContent = err.message;
+                        box.appendChild(n);
+                    }
+                    return false;
+                }
+                // an older middleware, or one that cannot be reached: the title's own address
+            }
+        }
+        if (streamUrl && window.shaka) {
+            await initShakaPlayer(video, streamUrl, drmConfig);
+        } else if (streamUrl) {
+            video.src = streamUrl;
+            video.play().catch(() => {});
+        }
+        return true;
     }
 
     /**

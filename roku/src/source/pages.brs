@@ -187,6 +187,18 @@ function LoadPlayback(req as object, cfg as object) as object
             return { ok: false, status: pr.status, code: pr.code, message: pr.message, data: { type: ctype, id: id } }
         end if
         ' any other failure (an older server): the channel's own address, as before
+    else if (ctype = "movie" or ctype = "episode") and url <> "" then
+        ' films and episodes: the same, for a title on a VOD server
+        vpath = "/movies/"
+        if ctype = "episode" then vpath = "/episodes/"
+        pr = ApiCall({ path: vpath + id.ToStr() + "/play" }, cfg)
+        if pr.ok and IsAA(pr.data) and Str2(pr.data.url) <> "" then
+            url = Str2(pr.data.url)
+            fallbacks = StringList(pr.data.fallback_urls)
+        else if pr.code = "GEO_BLOCKED" or pr.code = "NOT_ENTITLED" or pr.code = "RATE_LIMITED" or pr.code = "UNAUTHORIZED" then
+            return { ok: false, status: pr.status, code: pr.code, message: pr.message, data: { type: ctype, id: id } }
+        end if
+        ' any other failure (an older server): the title's own address, as before
     end if
     if url = "" then return { ok: false, status: 404, code: "NO_STREAM", message: "This title has no video yet." }
     title = Str2(c.title)

@@ -185,8 +185,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
         return;
       }
     }
-    // Live TV plays from the edge the server names for this viewer.
-    if (_isLiveChannel && !await _askLiveAddress()) return;
+    // Live TV, movies and episodes play from the edge the server names for this viewer.
+    if (_asksServer && !await _askAddress()) return;
     final masterFuture = _loadMaster();
     try {
       _ads = await ref.read(playbackAdsProvider(_req).future).timeout(const Duration(seconds: 6));
@@ -204,12 +204,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
 
   bool get _isLiveChannel => _req.isLive && _req.contentType == 'channel';
 
-  /// Asks the server where to play this channel from. Returns false when the
-  /// viewer may not watch it (the reason is then on screen). Any other failure
-  /// keeps the address the channel list gave, as before edges existed.
-  Future<bool> _askLiveAddress() async {
+  /// A movie or an episode held on a server (not a trailer or a local file).
+  bool get _isVodTitle => (_req.contentType == 'movie' || _req.contentType == 'episode') && _req.streamUrl.startsWith('http');
+
+  /// What the server gives an address for: live channels, movies and episodes.
+  bool get _asksServer => _isLiveChannel || _isVodTitle;
+
+  /// Asks the server where to play this channel, movie or episode from.
+  /// Returns false when the viewer may not watch it (the reason is then on
+  /// screen). Any other failure keeps the address already in hand, as before
+  /// edges existed.
+  Future<bool> _askAddress() async {
     try {
-      final p = await ref.read(contentRepositoryProvider).play(_req.contentId);
+      final repo = ref.read(contentRepositoryProvider);
+      final p = _isLiveChannel ? await repo.play(_req.contentId) : await repo.playVod(_req.contentType, _req.contentId);
       if (p.url.isNotEmpty) _req = _req.copyWith(streamUrl: p.url, fallbackUrls: p.fallbacks);
     } on ApiException catch (e) {
       if (e.code == 'GEO_BLOCKED' || e.code == 'NOT_ENTITLED' || e.code == 'RATE_LIMITED') {
@@ -228,16 +236,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
   }
 
   /// Carries on from another edge after a failure: the next fallback address,
-  /// or (live TV, at most every 30 seconds) a fresh address from the server.
+  /// or (at most every 30 seconds) a fresh address from the server. A movie
+  /// carries on from where it was.
   /// Returns true when playback was restarted.
   Future<bool> _tryAnotherEdge() async {
     final at = _req.isLive ? null : _position.inSeconds;
     if (_req.fallbackUrls.isNotEmpty) {
       _req = _req.copyWith(streamUrl: _req.fallbackUrls.first, fallbackUrls: _req.fallbackUrls.sublist(1));
-    } else if (_isLiveChannel && (_reaskedAt == null || DateTime.now().difference(_reaskedAt!) > const Duration(seconds: 30))) {
+    } else if (_asksServer && (_reaskedAt == null || DateTime.now().difference(_reaskedAt!) > const Duration(seconds: 30))) {
       _reaskedAt = DateTime.now();
       final before = _req.streamUrl;
-      if (!await _askLiveAddress() || _req.streamUrl == before) return false;
+      if (!await _askAddress() || _req.streamUrl == before) return false;
     } else {
       return false;
     }
@@ -433,7 +442,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
     _flushPendingFailure('failed');
 
     // Another edge may still be serving this stream.
-    final viaEdge = _req.fallbackUrls.isNotEmpty || (_isLiveChannel && _req.streamUrl.contains('/t/'));
+    final viaEdge = _req.fallbackUrls.isNotEmpty || (_asksServer && _req.streamUrl.contains('/t/'));
     if (viaEdge && error.kind != PlaybackErrorKind.unsupportedFormat && !_switchingEdge) {
       _switchingEdge = true;
       unawaited(_tryAnotherEdge().then((ok) {
@@ -606,6 +615,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
       _progress = ProgressReporter(_userContent, _req);
       _analytics.track('episode_nav', contentType: 'episode', contentId: ep.id);
       _variant = null;
+      if (_asksServer && !await _askAddress()) return;
       _master = await _loadMaster();
       if (!mounted) return;
       setState(() {});
@@ -631,7 +641,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
     _error = null;
     _position = Duration.zero;
     setState(() {});
-    if (!await _askLiveAddress()) return;
+    if (!await _askAddress()) return;
     _master = await _loadMaster();
     if (!mounted) return;
     await _initController(_startUrl());

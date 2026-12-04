@@ -201,6 +201,11 @@ const CariAPI = (function() {
         return get('/channels/' + channelId + '/play');
     }
 
+    // Where to play a movie or an episode from: as getPlay, for a title on a VOD server.
+    function getVodPlay(type, id) {
+        return get((type === 'episode' ? '/episodes/' : '/movies/') + id + '/play');
+    }
+
     function getProgrammeInfo(title, description, channelId) {
         let url = '/epg/programme-info?title=' + encodeURIComponent(title);
         if (description) url += '&description=' + encodeURIComponent(description);
@@ -268,7 +273,7 @@ const CariAPI = (function() {
         isAuthenticated, getUser, clearAuth, logout, refreshToken,
         getAppConfig, getLayout, getNavigation, getPages, getManifest,
         getChannels, getChannel, getMovies, getMovie, getSeries, getSeriesDetail, getEpisode,
-        getCategories, getPerson, search, getEpg, getTimeshift, getPlay, getProgrammeInfo,
+        getCategories, getPerson, search, getEpg, getTimeshift, getPlay, getVodPlay, getProgrammeInfo,
         updateWatchProgress, getWatchProgress, getBatchWatchProgress, getContinueWatching, toggleWatchlist, getWatchlist, getEntitlements,
         subscribeTo, unsubscribeFrom, updateProfile,
         rateContent, getRating,

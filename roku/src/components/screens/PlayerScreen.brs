@@ -918,8 +918,9 @@ sub onState()
     end if
 
     if state = "error" then
-        ' live TV and replays: another edge first, then a fresh address from the server
-        if m.pending <> invalid and (m.pending.live = true or m.pending.type = "timeshift") and not m.top.mini then
+        ' another edge first (a film carries on from where it was), then for live TV a fresh
+        ' address from the server
+        if m.pending <> invalid and not m.top.mini then
             if tryFallback() then return
             nowS = CreateObject("roDateTime").AsSeconds()
             if m.pending.live = true and nowS - m.reaskStamp > 30 then
