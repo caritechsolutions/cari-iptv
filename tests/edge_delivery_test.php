@@ -144,9 +144,13 @@ check('other streams are left alone', $svc->deliver(['id' => 6, 'stream_url' => 
 
 // ---- films and episodes
 $db->execute("DELETE FROM vod_servers");
-$db->execute("INSERT INTO vod_servers (id, name, url, api_key, is_active) VALUES (1, 'VOD 1', 'https://vod1.example.net/', 'k', 1), (2, 'Old', 'https://old.example.net', 'k', 0)");
+$db->execute("INSERT INTO vod_servers (id, name, url, public_url, api_key, is_active) VALUES (1, 'VOD 1', 'https://vod1.example.net/', NULL, 'k', 1), (2, 'Old', 'https://old.example.net', NULL, 'k', 0),
+              (3, 'VOD 3', 'http://10.0.0.30:8090', 'https://films.example.net/vod/', 'k', 1)");
 $servers = $svc->vodServers();
-check('the VOD servers in use', count($servers) === 1 && $servers[0]['id'] === 1 && $servers[0]['url'] === 'https://vod1.example.net' && $servers[0]['edge_url'] === 'https://vod1.example.net', $servers);
+check('the VOD servers in use', count($servers) === 2 && $servers[0]['id'] === 1 && $servers[0]['url'] === 'https://vod1.example.net' && $servers[0]['edge_url'] === 'https://vod1.example.net'
+    && $servers[1]['public_url'] === 'https://films.example.net/vod' && $servers[1]['edge_url'] === 'http://10.0.0.30:8090', $servers);
+check('a title stored under the public address, fetched by the edges at the local one', EdgeService::vodPlace('https://films.example.net/vod/content/movie-9/master.m3u8', $servers) === [3, 'movie-9']
+    && EdgeService::vodPlace('http://10.0.0.30:8090/content/movie-9/master.m3u8', $servers) === [3, 'movie-9']);
 $place = fn(string $u) => EdgeService::vodPlace($u, $servers);
 check('a title on our VOD server: its server and folder', $place('https://vod1.example.net/content/movie-4/master.m3u8') === [1, 'movie-4']
     && $place(' http://VOD1.example.net:8090/episode_12-a/master.m3u8 ') === [1, 'episode_12-a']);
@@ -164,11 +168,12 @@ check('the token is for that title only', count($vp) === 8 && $vp[3] === '9' && 
     && $vp[7] === EdgeService::b64url(hash_hmac('sha256', implode('.', array_slice($vp, 0, 7)), hex2bin($keys[0]['key']), true)), $vp);
 check('a film elsewhere keeps its own address', $svc->deliverVod('https://cdn.example.net/films/1/master.m3u8', 9, 'BB') === null);
 $rep = $svc->report("$id1:$secret1", ['sessions' => 12, 'mbps' => 40.5, 'countries' => ['BB' => 10, 'TT' => 2], 'channels' => ['test1' => 12]]);
-check('edges are told the VOD servers', $rep['vod'] === [['id' => 1, 'url' => 'https://vod1.example.net']], $rep['vod'] ?? null);
+check('edges are told the VOD servers', $rep['vod'] === [['id' => 1, 'url' => 'https://vod1.example.net'], ['id' => 3, 'url' => 'http://10.0.0.30:8090']], $rep['vod'] ?? null);
 $svc->saveConfig(['vod_origins' => '{"1":"http://192.168.110.20:8090/","2":"javascript:alert(1)","x":"http://a.b","3":"http://ok.example"}']);
 check('local addresses for the edges: only real addresses are kept', $svc->config()['vod_origins'] === [1 => 'http://192.168.110.20:8090', 3 => 'http://ok.example'], $svc->config()['vod_origins']);
+$svc->saveConfig(['vod_origins' => '{"1":"http://192.168.110.20:8090/"}']);
 $rep = $svc->report("$id1:$secret1", ['sessions' => 12, 'mbps' => 40.5, 'countries' => ['BB' => 10, 'TT' => 2], 'channels' => ['test1' => 12]]);
-check('edges are told the local address when one is set', $rep['vod'] === [['id' => 1, 'url' => 'http://192.168.110.20:8090']], $rep['vod'] ?? null);
+check('edges are told the local address when one is set', $rep['vod'] === [['id' => 1, 'url' => 'http://192.168.110.20:8090'], ['id' => 3, 'url' => 'http://10.0.0.30:8090']], $rep['vod'] ?? null);
 check('the viewer\'s address is still an edge', str_contains($svc->deliverVod('https://vod1.example.net/content/movie-4/master.m3u8', 9, 'BB')['url'], '/vod1_movie-4/'));
 $svc->saveConfig(['vod_origins' => '{}']);
 check('local addresses cleared', $svc->config()['vod_origins'] === [] && $svc->vodServers()[0]['edge_url'] === 'https://vod1.example.net');

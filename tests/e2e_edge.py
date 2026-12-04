@@ -108,8 +108,9 @@ def main():
         $paid = $mk('e2e-paid', 'https://pack.example.net/test/live/master.m3u8', 0);
         $db->execute("INSERT INTO subscribers (email, status, email_verified, created_at, updated_at) VALUES ('e2e@example.com', 'active', 1, ?, ?)", [$now, $now]);
         $uid = $db->lastInsertId();
-        // films and a series on a VOD server known by a public name; the edges reach it at a local address
-        $db->execute("INSERT INTO vod_servers (name, url, api_key, is_active, is_default) VALUES ('VOD e2e', 'https://vod.example.net', 'k', 1, 1)");
+        // films and a series on a VOD server: titles are stored under its public name, the middleware
+        // and the edge beside it reach it at its local address
+        $db->execute("INSERT INTO vod_servers (name, url, public_url, api_key, is_active, is_default) VALUES ('VOD e2e', 'http://127.0.0.1:%d', 'https://vod.example.net', 'k', 1, 1)");
         $vs = (int) $db->lastInsertId();
         $film = function ($slug, $url, $free) use ($db) {
             $db->execute("INSERT INTO movies (title, slug, status, stream_url, is_free) VALUES (?, ?, 'published', ?, ?)", [$slug, $slug, $url, $free]);
@@ -126,7 +127,7 @@ def main():
         $db->execute("INSERT INTO series_episodes (series_id, season_id, episode_number, name, stream_url) VALUES (?, ?, 1, 'Pilot', 'http://vod.example.net:8090/episode-e2e/master.m3u8')", [$show, $season]);
         $ep = (int) $db->lastInsertId();
         $svc = new CariIPTV\Services\EdgeService();
-        $svc->saveConfig(['local_country' => 'BB', 'vod_origins' => json_encode([$vs => 'http://127.0.0.1:%d'])]);
+        $svc->saveConfig(['local_country' => 'BB']);
         [$e1, $s1] = $svc->create(['name' => 'Barbados 1', 'host' => '127.0.0.1', 'port' => %d, 'country' => 'BB', 'enabled' => 1]);
         [$e2, $s2] = $svc->create(['name' => 'Trinidad 1', 'host' => '127.0.0.1', 'port' => %d, 'country' => 'TT', 'parent_id' => $e1, 'enabled' => 1]);
         $jwt = (new CariIPTV\Services\JwtService())->createAccessToken(['id' => $uid, 'email' => 'e2e@example.com']);
@@ -242,6 +243,13 @@ def main():
     php("(new CariIPTV\\Services\\EdgeService())->saveConfig(['keys_via_edges_only' => '1']);")
     st, d = api('/api/v1/drm/key/movie-e2e')
     check(st == 403 and d['error']['code'] == 'KEYS_VIA_EDGES', d)
+    # a local address set in Delivery replaces the one the middleware uses (here: one where nothing answers)
+    php(f"(new CariIPTV\\Services\\EdgeService())->saveConfig(['vod_origins' => json_encode([{vs} => 'http://127.0.0.1:9'])]);")
+    time.sleep(7)
+    check(edge_status(E1)['vod'] == ['http://127.0.0.1:9'], f"the address set in Delivery reached the edge: {edge_status(E1)['vod']}")
+    php("(new CariIPTV\\Services\\EdgeService())->saveConfig(['vod_origins' => '{}']);")
+    time.sleep(7)
+    check(edge_status(E1)['vod'] == [f'http://127.0.0.1:{VOD}'], 'cleared: back to the address the middleware uses')
     check(fetch(film.replace('master.m3u8', 'k/movie-e2e.key'))[1] == VOD_KEY, 'the edge still gives the key to a viewer with a token')
     php("(new CariIPTV\\Services\\EdgeService())->saveConfig(['keys_via_edges_only' => '0']);")
 

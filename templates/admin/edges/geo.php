@@ -141,7 +141,7 @@ $names = fn(string $list) => implode(', ', array_map(fn($c) => $countries[$c] ??
                 <div class="row-gap" style="margin-bottom:0.4rem"><span style="min-width:9rem"><?= $e($vs['name']) ?></span>
                     <input class="form-input vodOrigin" data-id="<?= (int) $vs['id'] ?>" value="<?= $e($config['vod_origins'][$vs['id']] ?? '') ?>" placeholder="<?= $e($vs['url']) ?>"></div>
                 <?php endforeach; ?>
-                <span class="muted small">The VOD server's address on the local network, e.g. http://192.168.110.20:8090, used by the edge beside it. Empty: its public address.</span></div>
+                <span class="muted small">Only needed when the edge beside a VOD server must reach it at another address than the middleware does (shown in grey). Example: http://192.168.110.20:8090</span></div>
             <label style="display:flex;gap:0.5rem;align-items:center;margin-bottom:0.75rem"><input type="checkbox" id="dKeys"<?= $config['keys_via_edges_only'] ? ' checked' : '' ?>> Give movie keys only through the edges (tick once every app plays movies through an edge; older app versions then stop playing encrypted movies)</label>
             <?php endif; ?>
             <button class="btn btn-primary" onclick="saveDelivery()">Save</button>

@@ -427,36 +427,41 @@ class EdgeService
 
     // ---------------------------------------------------------------- films and episodes
     /**
-     * The VOD servers in use: id, name, url (the address titles are stored under) and edge_url
-     * (where the edges beside it fetch from: the local address set in Delivery, or the same).
+     * The VOD servers in use: id, name, url (the address the middleware itself calls it at, usually
+     * on the local network), public_url (the address titles are stored under, when it differs) and
+     * edge_url (where the edges beside it fetch from: the address set in Delivery, else url).
      */
     public function vodServers(): array
     {
         try {
-            $rows = $this->db->fetchAll("SELECT id, name, url FROM vod_servers WHERE is_active = 1 ORDER BY id");
+            $rows = $this->db->fetchAll("SELECT * FROM vod_servers WHERE is_active = 1 ORDER BY id");
         } catch (\Throwable $e) {
             return [];              // no VOD server has ever been added
         }
         $local = $this->config()['vod_origins'];
         return array_map(fn($r) => [
             'id' => (int) $r['id'], 'name' => (string) $r['name'], 'url' => rtrim((string) $r['url'], '/'),
+            'public_url' => rtrim((string) ($r['public_url'] ?? ''), '/'),
             'edge_url' => $local[(int) $r['id']] ?? rtrim((string) $r['url'], '/'),
         ], $rows);
     }
 
     /**
      * Where a title lives, from its address: [VOD server id, folder] for
-     * http(s)://<a VOD server's host>[/content]/FOLDER/master.m3u8, null for anything else
-     * (another host, another kind of stream, or a folder name an edge cannot carry).
+     * http(s)://<a VOD server's host>[/any/path]/content/FOLDER/master.m3u8 (or /FOLDER/master.m3u8
+     * straight under the host), null for anything else (another host, another kind of stream, or a
+     * folder name an edge cannot carry). The host may be the server's public or its own address.
      */
     public static function vodPlace(string $streamUrl, array $servers): ?array
     {
-        if (!preg_match('#^https?://([^/?\s:]+)(?::\d+)?(?:/content)?/([A-Za-z0-9_-]{1,48})/master\.m3u8$#', trim($streamUrl), $m)) {
+        if (!preg_match('#^https?://([^/?\s:]+)(?::\d+)?(?:(?:/[A-Za-z0-9._~-]+)*/content)?/([A-Za-z0-9_-]{1,48})/master\.m3u8$#', trim($streamUrl), $m)) {
             return null;
         }
         foreach ($servers as $s) {
-            if (strcasecmp((string) parse_url($s['url'], PHP_URL_HOST), $m[1]) === 0) {
-                return [(int) $s['id'], $m[2]];
+            foreach ([$s['public_url'] ?? '', $s['url'] ?? ''] as $u) {
+                if ($u !== '' && strcasecmp((string) parse_url($u, PHP_URL_HOST), $m[1]) === 0) {
+                    return [(int) $s['id'], $m[2]];
+                }
             }
         }
         return null;
